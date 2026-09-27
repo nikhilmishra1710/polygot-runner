@@ -1,4 +1,5 @@
 import type { StreamMessage } from "../types/execution";
+import api from "./axios";
 
 const API_HTTP_BASE = "http://localhost:8080/v1";
 const API_WS_BASE = "ws://localhost:8080/v1";
@@ -11,30 +12,25 @@ export interface ExecutionRequest {
   }>;
 }
 
+export interface ExecutionRequestResponse {
+  id: string;
+}
+
 export async function createExecution(
   request: ExecutionRequest,
 ): Promise<string> {
-  const response = await fetch(`${API_HTTP_BASE}/executions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify(request),
-  });
+  const { data } = await api.post<ExecutionRequestResponse>(
+    "/executions",
+    request,
+  );
 
-  if (!response.ok) {
-    throw new Error(`Failed to create execution: ${response.statusText}`);
-  }
-
-  const data = await response.json();
   return data.id;
 }
 
 export async function cancelExecution(jobId: string): Promise<void> {
-  const response = await fetch(`${API_HTTP_BASE}/executions/${jobId}/cancel`, {
-    method: "POST",
-  });
+  const response = await api.post(`/executions/${jobId}/cancel`);
 
-  if (!response.ok && response.status !== 204) {
+  if (response.status !== 204) {
     throw new Error("Failed to cancel execution");
   }
 }

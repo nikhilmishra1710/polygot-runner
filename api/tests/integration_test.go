@@ -738,3 +738,180 @@ func TestExecutionLifecycle_WebSocketFlow(t *testing.T) {
 		t.Errorf("Expected stdout 'Done', got %q", string(stdout))
 	}
 }
+
+func TestExecutionAuthorization(t *testing.T) {
+	// 1. Setup the real worker and core dependencies
+	addr := startWorkerd(t)
+	grpcClient := clientFor(t, addr)
+
+	store := api.NewInMemoryStore()
+	manager := api.NewExecutionManager(store)
+	userStore := api.NewInMemoryUserStore()
+	sessionStore := api.NewInMemorySessionStore()
+	handler := api.NewHandler(grpcClient, manager, userStore, sessionStore)
+
+	// 2. Dynamic Auth Middleware for Testing
+	// This injects a user into the context based on the X-Test-User header
+	dynamicAuthMiddleware := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			userID := r.Header.Get("X-Test-User")
+			if userID == "" {
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
+			}
+			
+			user := &api.User{
+				ID:       userID,
+				UserName: "user_" + userID,
+			}
+			ctx := context.WithValue(r.Context(), api.UserContextKey, user)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		}
+	}
+
+	// 3. Bind the routes
+	mux := http.NewServeMux()
+	
+	// Create & List Executions
+	mux.HandleFunc("/v1/executions", dynamicAuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			handler.CreateExecution(w, r)
+		} else if r.Method == http.MethodGet {
+			// Assuming you have a ListExecutions handler method
+			handler.ListExecutions(w, r) 
+		}
+	}))
+
+	// Get, Cancel, Stream Executions
+	mux.HandleFunc("/v1/executions/", dynamicAuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/v1/executions/")
+		parts := strings.Split(path, "/")
+		id := parts[0]
+
+		if len(parts) == 1 && r.Method == http.MethodGet {
+			handler.GetExecution(w, r, id)
+		} else if len(parts) == 2 && parts[1] == "cancel" && r.Method == http.MethodPost {
+			handler.CancelExecution(w, r, id)
+		} else if len(parts) == 2 && parts[1] == "stream" && r.Method == http.MethodGet {
+			handler.StreamExecution(w, r, id)
+		} else {
+			http.Error(w, "Not Found", http.StatusNotFound)
+		}
+	}))
+
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	// Helper to send HTTP requests with a specific user context
+	doReq := func(method, path, user string, body []byte) (*http.Response, error) {
+		req, err := http.NewRequest(method, server.URL+path, bytes.NewBuffer(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("X-Test-User", user)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return http.DefaultClient.Do(req)
+	}
+
+	var userAJobID string
+
+	t.Run("User A creates an execution and can retrieve it", func(t *testing.T) {
+		reqPayload, _ := json.Marshal(&pb.ExecuteRequest{
+			Language: "python",
+			Files:    []*pb.SourceFile{{Path: "main.py", Contents: []byte("import time; time.sleep(5)")}},
+		})
+
+		// Create
+		resp, err := doReq(http.MethodPost, "/v1/executions", "userA", reqPayload)
+		if err != nil || resp.StatusCode != http.StatusAccepted {
+			t.Fatalf("User A failed to create execution: %v", resp.StatusCode)
+		}
+		
+		var resBody map[string]interface{}
+		json.NewDecoder(resp.Body).Decode(&resBody)
+		resp.Body.Close()
+		userAJobID = resBody["id"].(string)
+
+		// Retrieve
+		getResp, err := doReq(http.MethodGet, "/v1/executions/"+userAJobID, "userA", nil)
+		if err != nil || getResp.StatusCode != http.StatusOK {
+			t.Fatalf("User A failed to retrieve own execution: %v", getResp.StatusCode)
+		}
+		getResp.Body.Close()
+	})
+
+	t.Run("User B cannot retrieve User A's execution", func(t *testing.T) {
+		resp, err := doReq(http.MethodGet, "/v1/executions/"+userAJobID, "userB", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		// Depending on your API design, this should be 403 Forbidden or 404 Not Found
+		if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
+			t.Errorf("Expected 403/404, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("User B cannot cancel User A's execution", func(t *testing.T) {
+		resp, err := doReq(http.MethodPost, "/v1/executions/"+userAJobID+"/cancel", "userB", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
+			t.Errorf("Expected 403/404, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("User B cannot subscribe to User A's WebSocket stream", func(t *testing.T) {
+		wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/executions/" + userAJobID + "/stream"
+		
+		// Inject the test user header into the WebSocket dialer
+		header := http.Header{}
+		header.Set("X-Test-User", "userB")
+		
+		conn, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
+		if err == nil {
+			conn.Close()
+			t.Fatalf("Expected WebSocket dial to fail for User B")
+		}
+		
+		if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
+			t.Errorf("Expected 403/404 on WebSocket handshake, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("User A's execution history does not contain User B's executions", func(t *testing.T) {
+		// 1. User B creates an execution
+		reqPayload, _ := json.Marshal(&pb.ExecuteRequest{
+			Language: "python",
+			Files:    []*pb.SourceFile{{Path: "main.py", Contents: []byte("print('User B')")}},
+		})
+		bResp, _ := doReq(http.MethodPost, "/v1/executions", "userB", reqPayload)
+		var bResBody map[string]interface{}
+		json.NewDecoder(bResp.Body).Decode(&bResBody)
+		bResp.Body.Close()
+		userBJobID := bResBody["id"].(string)
+
+		// 2. User A requests their execution list (Requires ListExecutions endpoint)
+		aResp, err := doReq(http.MethodGet, "/v1/executions", "userA", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer aResp.Body.Close()
+
+		var history []map[string]interface{}
+		json.NewDecoder(aResp.Body).Decode(&history)
+
+		// 3. Verify User B's job ID does not appear in User A's list
+		for _, job := range history {
+			if job["id"].(string) == userBJobID {
+				t.Errorf("Data leak: User A's history contains User B's job (%s)", userBJobID)
+			}
+		}
+	})
+}

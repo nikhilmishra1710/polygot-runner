@@ -99,6 +99,25 @@ func (h *Handler) CreateExecution(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"id": jobID})
 }
 
+// GET /v1/executions
+func (h *Handler) ListExecutions(w http.ResponseWriter, r *http.Request) {
+	user, ok := r.Context().Value(UserContextKey).(*User)
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	exec, err := h.manager.Store.List(r.Context(), user.ID)
+	if err != nil {
+		http.Error(w, "Execution not found", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"exec": exec,
+	})
+}
+
 // GET /v1/executions/{id}
 func (h *Handler) GetExecution(w http.ResponseWriter, r *http.Request, id string) {
 	user, ok := r.Context().Value(UserContextKey).(*User)
@@ -128,6 +147,12 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request, id str
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
+	exec, err := h.manager.Store.Get(r.Context(), user.ID, id)
+	if err != nil || exec == nil {
+		http.Error(w, "Not found", http.StatusNotFound)
+		return
+	}
+
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -173,6 +198,20 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request, id str
 func (h *Handler) CancelExecution(w http.ResponseWriter, r *http.Request, id string) {
 	// 1. Explicitly lock the state as CANCELLED first!
 	// Our strict Store rules will now prevent the dying goroutine from changing this to FAILED.
+	user := r.Context().Value(UserContextKey).(*User)
+
+	// Fetch the execution metadata first
+	exec, err := h.manager.Store.Get(r.Context(), user.ID, id)
+	if err != nil || exec == nil {
+		http.Error(w, "Not found", http.StatusNotFound)
+		return
+	}
+
+	if exec.UserID != user.ID {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	
 	h.manager.Store.UpdateState(context.Background(), id, StateCancelled, nil)
 
 	// 2. Kill the Rust gRPC process
@@ -250,7 +289,7 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   24 * 60 * 60,
 		HttpOnly: true,
-		Secure:   true,
+		Secure:   false,
 		SameSite: http.SameSiteLaxMode,
 	}
 

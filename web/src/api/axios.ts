@@ -17,6 +17,7 @@ api.interceptors.response.use(
   (error) => {
     if (error.response) {
       if (error.response.status === 401) {
+        console.warn("Login token expired");
         window.dispatchEvent(new Event("auth:unauthorized"));
       }
     }
