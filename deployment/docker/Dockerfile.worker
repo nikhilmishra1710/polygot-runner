@@ -1,0 +1,19 @@
+FROM rust:1-slim-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 g++ libseccomp-dev protobuf-compiler libprotobuf-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+# Pre-cache dependencies
+COPY runtime/Cargo.toml runtime/Cargo.lock ./runtime/
+RUN mkdir -p runtime/src && echo "fn main() {}" > runtime/src/main.rs
+RUN cd runtime && cargo build
+
+# Build actual code
+COPY runtime/ ./runtime/
+COPY proto/ ./proto/
+RUN cd runtime && cargo build --bin workerd
+
+CMD ["/src/runtime/target/debug/workerd"]

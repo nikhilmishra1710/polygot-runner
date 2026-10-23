@@ -1,0 +1,53 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ide_user
+      POSTGRES_PASSWORD: ide_password
+      POSTGRES_DB: ide_runtime
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+
+  worker:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.worker
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    ports:
+      - "50051:50051"
+
+  api:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.api
+    environment:
+      - DATABASE_URL=postgres://ide_user:ide_password@postgres:5432/ide_runtime?sslmode=disable
+      - WORKER_ADDR=worker:50051
+      - API_ADDR=0.0.0.0:8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+      - worker
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:8080/v1
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

@@ -1,0 +1,15 @@
+FROM golang:1.27-alpine AS builder
+
+WORKDIR /src
+COPY api/go.mod api/go.sum ./api/
+RUN cd api && go mod download
+
+COPY api/ ./api/
+COPY proto/ ./proto/
+RUN cd api && go build -o /server ./cmd/server
+
+FROM alpine:latest
+WORKDIR /app
+COPY --from=builder /server /app/server
+EXPOSE 8080
+CMD ["/app/server"]

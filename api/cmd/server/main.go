@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -33,10 +35,30 @@ func main() {
 	defer conn.Close()
 
 	workerClient := pb.NewExecutionServiceClient(conn)
-	store := api.NewInMemoryStore()
+	var store api.ExecutionStore
+	var userStore api.UserStore
+	var sessionStore api.SessionStore
+
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL != "" {
+		log.Println("Connecting to PostgreSQL...")
+		pool, err := pgxpool.New(context.Background(), dbURL)
+		if err != nil {
+			log.Fatalf("Unable to connect to database: %v", err)
+		}
+		// Do not defer pool.Close() here, or it will close immediately after main starts!
+
+		store = api.NewPostgresExecutionStore(pool)
+		userStore = api.NewPostgresUserStore(pool)
+		sessionStore = api.NewPostgresSessionStore(pool)
+	} else {
+		log.Println("Using InMemoryStore (No DATABASE_URL provided)")
+		store = api.NewInMemoryStore()
+		userStore = api.NewInMemoryUserStore()
+		sessionStore = api.NewInMemorySessionStore()
+	}
+
 	manager := api.NewExecutionManager(store)
-	userStore := api.NewInMemoryUserStore()
-	sessionStore := api.NewInMemorySessionStore()
 	handler := api.NewHandler(workerClient, manager, userStore, sessionStore)
 	authMiddleware := api.RequireAuth(sessionStore, userStore)
 

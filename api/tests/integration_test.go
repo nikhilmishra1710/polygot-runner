@@ -1,10 +1,3 @@
-// Package tests contains end-to-end integration tests:
-//
-//	Go gRPC Client → Rust workerd (TCP 50051) → Worker → ExecutionEngine → Sandbox
-//
-// Nothing is mocked. Tests that require the sandboxed worker need a
-// built workerd binary and root (namespaces/cgroups); they skip otherwise.
-// Pure validation tests run directly against the Go API layer.
 package tests
 
 import (
@@ -740,7 +733,6 @@ func TestExecutionLifecycle_WebSocketFlow(t *testing.T) {
 }
 
 func TestExecutionAuthorization(t *testing.T) {
-	// 1. Setup the real worker and core dependencies
 	addr := startWorkerd(t)
 	grpcClient := clientFor(t, addr)
 
@@ -750,8 +742,6 @@ func TestExecutionAuthorization(t *testing.T) {
 	sessionStore := api.NewInMemorySessionStore()
 	handler := api.NewHandler(grpcClient, manager, userStore, sessionStore)
 
-	// 2. Dynamic Auth Middleware for Testing
-	// This injects a user into the context based on the X-Test-User header
 	dynamicAuthMiddleware := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			userID := r.Header.Get("X-Test-User")
