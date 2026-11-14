@@ -11,5 +11,6 @@ RUN cd api && go build -o /server ./cmd/server
 FROM alpine:latest
 WORKDIR /app
 COPY --from=builder /server /app/server
+COPY api/migrations/ /app/migrations/
 EXPOSE 8080
 CMD ["/app/server"]

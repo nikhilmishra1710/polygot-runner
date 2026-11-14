@@ -34,5 +34,4 @@ CREATE TABLE execution_events (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- Index for the WebSocket streaming query
 CREATE INDEX idx_execution_events_exec_id ON execution_events(execution_id, id);

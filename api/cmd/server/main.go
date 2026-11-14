@@ -11,9 +11,25 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	_ "github.com/golang-migrate/migrate/v4/source/file"
+
 	pb "runtime-platform/api/gen/execution/v1"
 	"runtime-platform/api/internal/api"
 )
+
+func runDBMigration(migrationURL string, dbSource string) {
+	migration, err := migrate.New(migrationURL, dbSource)
+	if err != nil {
+		log.Fatalf("Cannot create new migrate instance: %v", err)
+	}
+
+	if err = migration.Up(); err != nil && err != migrate.ErrNoChange {
+		log.Fatalf("Failed to run migrate up: %v", err)
+	}
+	log.Println("Database migrated successfully")
+}
 
 func main() {
 	workerAddr := os.Getenv("WORKER_ADDR")
@@ -42,6 +58,8 @@ func main() {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL != "" {
 		log.Println("Connecting to PostgreSQL...")
+		runDBMigration("file://migrations", dbURL)
+
 		pool, err := pgxpool.New(context.Background(), dbURL)
 		if err != nil {
 			log.Fatalf("Unable to connect to database: %v", err)

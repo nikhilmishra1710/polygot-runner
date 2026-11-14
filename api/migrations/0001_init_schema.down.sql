@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS execution_events;
+DROP TABLE IF EXISTS executions;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS users;
