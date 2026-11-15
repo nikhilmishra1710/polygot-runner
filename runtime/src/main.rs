@@ -25,12 +25,22 @@ struct Cli {
     /// Sets a custom config file path (Usage: -c file.json or --config file.json)
     #[arg(short, long, value_name = "FILE")]
     file_path: Option<String>,
+
+    /// Language to execute: python or cpp (default: cpp)
+    #[arg(short, long, value_enum, default_value_t = CliLanguage::Cpp)]
+    lang: CliLanguage,
 }
 
 #[derive(Clone, Debug, ValueEnum, PartialEq)]
 enum Mode {
     Execute,
     Default,
+}
+
+#[derive(Clone, Debug, ValueEnum, PartialEq)]
+enum CliLanguage {
+    Python,
+    Cpp,
 }
 
 fn main() {
@@ -57,13 +67,17 @@ fn main() {
                     process::exit(0); // Exit with an error code
                 }
                 info!("Content: {}", contents);
+                let (lang, file_name) = match cli.lang {
+                    CliLanguage::Python => (Language::Python, "main.py"),
+                    CliLanguage::Cpp => (Language::Cpp, "main.cpp"),
+                };
                 let temp = SourceFile {
-                    path: "main.cpp".into(),
+                    path: file_name.into(),
                     contents: contents.into_bytes().to_vec(),
                 };
                 let file_vector = vec![temp];
                 let request = ExecutionRequest {
-                    language: Language::Cpp,
+                    language: lang,
                     files: file_vector,
                     stdin: Vec::new(),
                     limits: ResourceLimits::default(),
