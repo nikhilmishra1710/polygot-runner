@@ -14,16 +14,16 @@ Note: The current implementation uses Linux namespaces, cgroups, and seccomp, so
 
 ## Layout
 
-* `runtime/` — Rust sandbox + workerd (binary `workerd`, Unix socket at `/tmp/runtime-worker.sock`)
+* `runtime/` — Rust sandbox + workerd (binary `workerd`, gRPC server on `:50051`)
 * `api/` — Go gRPC API service (`ExecutionService`)
 * `proto/execution.proto` — public API contract. Regenerate Go stubs with `scripts/gen-proto.sh`.
-* `api/tests/` — end-to-end integration tests (gRPC client → Go API → unix socket → workerd → sandbox)
+* `api/tests/` — end-to-end integration tests (gRPC client → Go API → gRPC → workerd → sandbox)
 
 ## API wire protocol (internal)
 
-Go API → workerd over a Unix socket: 4-byte big-endian length prefix + JSON payload
-(`{"Execute": {job}}` / `{"Result": {job_result}}` | `{"Error": "..."}`; `Vec<u8>` is a JSON
-integer array). `runtime/tests/protocol_json.rs` pins the exact wire shapes.
+Go API → workerd over gRPC (tonic/protobuf), defined in `proto/execution.proto`.
+The legacy Unix socket JSON framing still exists in `runtime/src/protocol/` and is
+pinned by `runtime/tests/protocol_json.rs`.
 
 ---
 

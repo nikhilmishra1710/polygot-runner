@@ -18,7 +18,7 @@
   - **Process Model**: Double-fork pattern for proper PID namespace initialization
   - **Privilege Dropping**: User namespace maps to unprivileged user on host
 - **Toolchain Abstraction** (`runtime/src/toolchain/`): Locates and manages compilers/interpreters
-- **Protocol Layer** (`runtime/src/protocol/`): Unix socket communication between CLI and worker server
+- **Protocol Layer** (`runtime/src/protocol/`): gRPC communication between CLI and worker server (tonic)
 - **Testing Suite**: Comprehensive unit and integration tests for all components
 
 ###  DOCUMENTATION UPDATED
