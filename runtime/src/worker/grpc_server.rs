@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use crate::job::{ExecutionJob, JobId};
 use crate::model::ExecutionEvent as InternalEvent;
-use crate::model::{ExecutionRequest, Language, ResourceLimits, SourceFile, TerminationReason};
+use crate::model::{ExecutionRequest, Language, ResourceLimits, SourceFile};
 use crate::worker::worker::Worker;
 
 // 2. Define the Server Struct
@@ -49,7 +49,7 @@ impl ExecutionService for GrpcWorkerServer {
         let req = request.into_inner();
 
         // Convert Proto Request -> Internal Request
-        let internal_req = map_proto_to_internal(req).map_err(|e| Status::invalid_argument(e))?;
+        let internal_req = map_proto_to_internal(req).map_err(Status::invalid_argument)?;
 
         let job_id = uuid::Uuid::new_v4().to_string();
         let job = ExecutionJob {

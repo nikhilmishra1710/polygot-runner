@@ -4,7 +4,7 @@ use crate::{
     model::{ExecutionEvent, ExecutionMetrics, ExecutionReport, Output, TerminationReason},
     runtime::{
         EventPipeline, ForkBackend, ProcessLauncher, Stream, kill_process_group_id,
-        reader::spawn_reader, std_backend::StdProcessBackend,
+        reader::spawn_reader,
     },
 };
 use std::{
@@ -13,12 +13,12 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, RecvTimeoutError, Sender, SyncSender},
+        mpsc::{self, RecvTimeoutError, SyncSender},
     },
     thread,
     time::{Duration, Instant},
 };
-use tracing::{debug, info, trace, warn};
+use tracing::{info, warn};
 
 use super::RuntimeCommand;
 
@@ -30,13 +30,11 @@ pub fn is_cgroup_oom(cgroup_path: &Path) -> bool {
     if let Ok(content) = fs::read_to_string(events_path) {
         for line in content.lines() {
             // Line format: "oom_kill 1"
-            if line.starts_with("oom_kill") {
-                if let Some(count_str) = line.split_whitespace().nth(1) {
-                    if let Ok(count) = count_str.parse::<u64>() {
+            if line.starts_with("oom_kill")
+                && let Some(count_str) = line.split_whitespace().nth(1)
+                    && let Ok(count) = count_str.parse::<u64>() {
                         return count > 0;
                     }
-                }
-            }
         }
     }
     false
@@ -45,6 +43,12 @@ pub fn is_cgroup_oom(cgroup_path: &Path) -> bool {
 pub struct NativeProcessRunner;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+impl Default for NativeProcessRunner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl NativeProcessRunner {
     pub fn new() -> Self {
@@ -102,8 +106,8 @@ impl NativeProcessRunner {
         let (stdout_data, stderr_data) = pipeline.finish()?.into_output();
 
         // Step 3: Collect cgroup metrics before destroying cgroup
-        let (max_rss_bytes, peak_pids, cpu_time) = read_cgroup_metrics(&cgroup.path());
-        let is_oom = is_cgroup_oom(&cgroup.path());
+        let (max_rss_bytes, peak_pids, cpu_time) = read_cgroup_metrics(cgroup.path());
+        let is_oom = is_cgroup_oom(cgroup.path());
 
         // Step 1: Classify termination reason
         let termination = if wall_timeout_occurred {
@@ -271,8 +275,8 @@ impl NativeProcessRunner {
         let _ = stderr_handle.join();
 
         // Step 3: Collect cgroup metrics before destroying cgroup
-        let (max_rss_bytes, peak_pids, cpu_time) = read_cgroup_metrics(&cgroup.path());
-        let is_oom = is_cgroup_oom(&cgroup.path());
+        let (max_rss_bytes, peak_pids, cpu_time) = read_cgroup_metrics(cgroup.path());
+        let is_oom = is_cgroup_oom(cgroup.path());
 
         // Step 1: Classify termination reason
         let termination = if client_cancelled {

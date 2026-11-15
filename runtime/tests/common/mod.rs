@@ -1,9 +1,11 @@
+#![allow(dead_code)]
+
 use runtime_worker::{
     engine::ExecutionEngine,
     job::{ExecutionJob, JobId},
     model::{ExecutionReport, ExecutionRequest, Language, ResourceLimits, SourceFile},
 };
-use std::{path::PathBuf, time::Duration};
+use std::time::Duration;
 
 pub fn execute_python(source: &str, limits: ResourceLimits) -> ExecutionReport {
     execute(Language::Python, "main.py", source, limits)

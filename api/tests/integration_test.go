@@ -749,7 +749,7 @@ func TestExecutionAuthorization(t *testing.T) {
 				http.Error(w, "Unauthorized", http.StatusUnauthorized)
 				return
 			}
-			
+
 			user := &api.User{
 				ID:       userID,
 				UserName: "user_" + userID,
@@ -761,14 +761,14 @@ func TestExecutionAuthorization(t *testing.T) {
 
 	// 3. Bind the routes
 	mux := http.NewServeMux()
-	
+
 	// Create & List Executions
 	mux.HandleFunc("/v1/executions", dynamicAuthMiddleware(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			handler.CreateExecution(w, r)
 		} else if r.Method == http.MethodGet {
 			// Assuming you have a ListExecutions handler method
-			handler.ListExecutions(w, r) 
+			handler.ListExecutions(w, r)
 		}
 	}))
 
@@ -818,7 +818,7 @@ func TestExecutionAuthorization(t *testing.T) {
 		if err != nil || resp.StatusCode != http.StatusAccepted {
 			t.Fatalf("User A failed to create execution: %v", resp.StatusCode)
 		}
-		
+
 		var resBody map[string]interface{}
 		json.NewDecoder(resp.Body).Decode(&resBody)
 		resp.Body.Close()
@@ -859,17 +859,17 @@ func TestExecutionAuthorization(t *testing.T) {
 
 	t.Run("User B cannot subscribe to User A's WebSocket stream", func(t *testing.T) {
 		wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/v1/executions/" + userAJobID + "/stream"
-		
+
 		// Inject the test user header into the WebSocket dialer
 		header := http.Header{}
 		header.Set("X-Test-User", "userB")
-		
+
 		conn, resp, err := websocket.DefaultDialer.Dial(wsURL, header)
 		if err == nil {
 			conn.Close()
 			t.Fatalf("Expected WebSocket dial to fail for User B")
 		}
-		
+
 		if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
 			t.Errorf("Expected 403/404 on WebSocket handshake, got %d", resp.StatusCode)
 		}

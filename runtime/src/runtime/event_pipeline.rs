@@ -11,6 +11,12 @@ pub struct EventPipeline {
     consumer_handle: JoinHandle<std::io::Result<BufferedConsumer>>,
 }
 
+impl Default for EventPipeline {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl EventPipeline {
     pub fn new() -> Self {
         let (sender, receiver) = mpsc::channel::<ExecutionEvent>();

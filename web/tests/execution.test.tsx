@@ -1,22 +1,23 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { renderHook, act } from "@testing-library/react";
 import { useExecution } from "../src/hooks/useExecution";
 import { EventType } from "../src/types/execution";
 import { SUPPORTED_LANGUAGES } from "../src/types/language";
 
 // Mock WebSocket Implementation
-let mockWsInstance: any = null;
+let mockWsInstance: MockWebSocket | null = null;
 
 class MockWebSocket {
   url: string;
-  onmessage: any = null;
-  onclose: any = null;
-  onerror: any = null;
-  close = vi.fn();
+  onmessage: ((event: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: ((error: Error) => void) | null = null;
+  close = vi.fn<(url?: string) => void>();
 
   constructor(url: string) {
     this.url = url;
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
     mockWsInstance = this;
   }
 }
@@ -59,16 +60,16 @@ describe("useExecution Hook Flow", () => {
     });
 
     expect(result.current.status).toBe("RUNNING");
-    expect(mockWsInstance.url).toBe(
+    expect(mockWsInstance!.url).toBe(
       "ws://localhost:8080/v1/executions/job-123/stream",
     );
 
     // 2. Stream STDOUT (Wrapped in act to prevent React warnings)
     act(() => {
-      mockWsInstance.onmessage({
+      mockWsInstance!.onmessage!({
         data: JSON.stringify({ type: EventType.STARTED }),
       });
-      mockWsInstance.onmessage({
+      mockWsInstance!.onmessage!({
         data: JSON.stringify({
           type: EventType.STDOUT,
           data: btoa("Integration Test\n"),
@@ -80,10 +81,10 @@ describe("useExecution Hook Flow", () => {
 
     // 3. Complete the execution
     act(() => {
-      mockWsInstance.onmessage({
+      mockWsInstance!.onmessage!({
         data: JSON.stringify({ type: EventType.FINISHED }),
       });
-      mockWsInstance.onclose();
+      mockWsInstance!.onclose!();
     });
 
     expect(result.current.status).toBe("COMPLETED");
@@ -112,7 +113,7 @@ describe("useExecution Hook Flow", () => {
       expect.objectContaining({ method: "POST" }),
     );
     expect(result.current.status).toBe("CANCELLED");
-    expect(mockWsInstance.close).toHaveBeenCalled();
+    expect(mockWsInstance!.close).toHaveBeenCalled();
   });
 
   it("handles API/WebSocket failures", async () => {
@@ -129,7 +130,7 @@ describe("useExecution Hook Flow", () => {
 
     // Simulate WebSocket error
     act(() => {
-      mockWsInstance.onerror(new Error("Connection refused"));
+      mockWsInstance!.onerror!(new Error("Connection refused"));
     });
 
     expect(result.current.status).toBe("FAILED");
@@ -148,12 +149,12 @@ describe("useExecution Hook Flow", () => {
     });
 
     act(() => {
-      mockWsInstance.onmessage({
+      mockWsInstance!.onmessage!({
         data: JSON.stringify({ type: EventType.STARTED }),
       });
 
       // Send stdout
-      mockWsInstance.onmessage({
+      mockWsInstance!.onmessage!({
         data: JSON.stringify({
           type: EventType.STDOUT,
           data: btoa("Hello\nWorld\n"),
@@ -161,17 +162,17 @@ describe("useExecution Hook Flow", () => {
       });
 
       // Send stderr
-      mockWsInstance.onmessage({
+      mockWsInstance!.onmessage!({
         data: JSON.stringify({
           type: EventType.STDERR,
           data: btoa("warning: test"),
         }),
       });
 
-      mockWsInstance.onmessage({
+      mockWsInstance!.onmessage!({
         data: JSON.stringify({ type: EventType.FINISHED }),
       });
-      mockWsInstance.onclose();
+      mockWsInstance!.onclose!();
     });
 
     expect(result.current.stdout).toBe("Hello\nWorld\n");

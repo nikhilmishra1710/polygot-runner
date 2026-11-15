@@ -10,6 +10,12 @@ pub struct RuntimeRegistry {
     cpp: CppRuntime,
 }
 
+impl Default for RuntimeRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl RuntimeRegistry {
     pub fn new() -> Self {
         let tools = ToolchainRegistry::from_environment().unwrap();
@@ -19,7 +25,7 @@ impl RuntimeRegistry {
         let cpp_runtime = CppRuntime::new(tools.tool(Tool::CppCompiler));
 
         Self {
-            python: python,
+            python,
             cpp: cpp_runtime,
         }
     }

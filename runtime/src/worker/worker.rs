@@ -1,7 +1,7 @@
 use std::sync::{
     Arc,
     atomic::AtomicBool,
-    mpsc::{self, Receiver, Sender, SyncSender},
+    mpsc::{Receiver, Sender, SyncSender},
 };
 
 use crate::{
@@ -16,6 +16,12 @@ use super::WorkerCommand;
 
 pub struct Worker {
     engine: ExecutionEngine,
+}
+
+impl Default for Worker {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Worker {

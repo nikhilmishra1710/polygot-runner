@@ -34,7 +34,7 @@ func RequireAuth(sessionStore SessionStore, userStore UserStore) func(http.Handl
 
 			sum := sha256.Sum256([]byte(cookie.Value))
 			hash := hex.EncodeToString(sum[:])
-			
+
 			session, err := sessionStore.Get(r.Context(), hash)
 			if err != nil {
 				switch err {

@@ -25,7 +25,7 @@ func (s *PostgresUserStore) Create(ctx context.Context, user *User) error {
 	query := `INSERT INTO users (id, username, hashed_password, created_at, modified_at) 
 	          VALUES ($1, $2, $3, $4, $5)`
 	_, err := s.db.Exec(ctx, query, user.ID, user.UserName, user.HashedPassword, user.CreatedAt, user.ModifiedAt)
-	return err 
+	return err
 }
 
 func (s *PostgresUserStore) GetById(ctx context.Context, id string) (*User, error) {
@@ -135,7 +135,7 @@ func (s *PostgresExecutionStore) UpdateState(ctx context.Context, id string, sta
 		SET state = $1, result = COALESCE($2, result)
 		WHERE id = $3 
 		AND state NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')`
-		
+
 	_, err := s.db.Exec(ctx, query, string(state), resBytes, id)
 	return err
 }

@@ -70,7 +70,7 @@ impl ProcessBackend for ForkBackend {
         match pid {
             -1 => {
                 error!("Fork failed: {}", io::Error::last_os_error());
-                return Err(WorkerError::from(io::Error::last_os_error()));
+                Err(WorkerError::from(io::Error::last_os_error()))
             }
 
             0 => {
@@ -144,7 +144,7 @@ impl ProcessBackend for ForkBackend {
                 match inner_pid {
                     -1 => {
                         error!("Second fork failed: {}", io::Error::last_os_error());
-                        return Err(WorkerError::from(io::Error::last_os_error()));
+                        Err(WorkerError::from(io::Error::last_os_error()))
                     }
                     0 => {
                         // We are now PID 1 inside the new PID namespace!

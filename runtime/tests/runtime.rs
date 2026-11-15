@@ -1,7 +1,7 @@
 mod common;
 use std::{path::PathBuf, time::Duration};
 
-use crate::common::{default_limits, execute_python, wall_time_limit};
+use crate::common::{default_limits, wall_time_limit};
 use runtime_worker::{
     engine::ExecutionEngine,
     model::{ExecutionRequest, Language, SourceFile, TerminationReason},
@@ -9,7 +9,6 @@ use runtime_worker::{
     toolchain::Executable,
 };
 use tempfile::tempdir;
-use tracing_subscriber::EnvFilter;
 
 #[test]
 fn runs_python_program() {
@@ -23,7 +22,7 @@ fn runs_python_program() {
     let runtime = NativeProcessRunner::new();
     let result = runtime
         .run(RuntimeCommand {
-            executable: executable,
+            executable,
             args: vec!["main.py".to_string()],
             working_directory: dir.path().to_path_buf(),
             stdin: Vec::new(),

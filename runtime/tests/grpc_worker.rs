@@ -65,10 +65,10 @@ async fn grpc_executes_job_end_to_end() {
     // Read the stream
     while let Some(event) = stream.message().await.expect("Failed to read from stream") {
         match event.r#type() {
-            t if t == EventType::Stdout => {
+            EventType::Stdout => {
                 combined_stdout.extend_from_slice(&event.data);
             }
-            t if t == EventType::Finished => {
+            EventType::Finished => {
                 final_result = event.final_result;
                 break;
             }
@@ -155,8 +155,8 @@ async fn grpc_returns_execution_failure_without_killing_server() {
 
     while let Some(event) = stream2.message().await.unwrap() {
         match event.r#type() {
-            t if t == EventType::Stdout => stdout2.extend_from_slice(&event.data),
-            t if t == EventType::Finished => {
+            EventType::Stdout => stdout2.extend_from_slice(&event.data),
+            EventType::Finished => {
                 result2 = event.final_result;
                 break;
             }
@@ -212,9 +212,9 @@ sys.stdout.flush()
 
     while let Some(event) = stream.message().await.unwrap() {
         match event.r#type() {
-            t if t == EventType::Started => received_started = true,
-            t if t == EventType::Stdout => combined_stdout.extend_from_slice(&event.data),
-            t if t == EventType::Finished => {
+            EventType::Started => received_started = true,
+            EventType::Stdout => combined_stdout.extend_from_slice(&event.data),
+            EventType::Finished => {
                 final_result = event.final_result;
                 break;
             }
@@ -287,8 +287,8 @@ sys.stderr.flush()
 
         while let Some(event) = stream.message().await.unwrap() {
             match event.r#type() {
-                t if t == EventType::Stdout => stdout.extend_from_slice(&event.data),
-                t if t == EventType::Stderr => stderr.extend_from_slice(&event.data),
+                EventType::Stdout => stdout.extend_from_slice(&event.data),
+                EventType::Stderr => stderr.extend_from_slice(&event.data),
                 _ => {}
             }
         }
@@ -313,8 +313,8 @@ sys.stderr.flush()
 
         while let Some(event) = stream.message().await.unwrap() {
             match event.r#type() {
-                t if t == EventType::Stdout => stdout.extend_from_slice(&event.data),
-                t if t == EventType::Stderr => stderr.extend_from_slice(&event.data),
+                EventType::Stdout => stdout.extend_from_slice(&event.data),
+                EventType::Stderr => stderr.extend_from_slice(&event.data),
                 _ => {}
             }
         }
@@ -339,8 +339,8 @@ sys.stderr.flush()
 
         while let Some(event) = stream.message().await.unwrap() {
             match event.r#type() {
-                t if t == EventType::Stdout => stdout.extend_from_slice(&event.data),
-                t if t == EventType::Stderr => stderr.extend_from_slice(&event.data),
+                EventType::Stdout => stdout.extend_from_slice(&event.data),
+                EventType::Stderr => stderr.extend_from_slice(&event.data),
                 _ => {}
             }
         }

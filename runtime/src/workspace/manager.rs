@@ -6,6 +6,12 @@ use super::Workspace;
 
 pub struct WorkspaceManager;
 
+impl Default for WorkspaceManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl WorkspaceManager {
     pub fn new() -> Self {
         Self

@@ -1,7 +1,7 @@
 use std::sync::{
     Arc,
     atomic::AtomicBool,
-    mpsc::{Sender, SyncSender},
+    mpsc::SyncSender,
 };
 
 use tracing::{error, info};
@@ -18,6 +18,12 @@ pub struct ExecutionEngine {
     workspace_manager: WorkspaceManager,
     process_runner: NativeProcessRunner,
     runtime_registry: RuntimeRegistry,
+}
+
+impl Default for ExecutionEngine {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ExecutionEngine {

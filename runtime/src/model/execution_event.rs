@@ -1,9 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    job::JobResult,
-    model::{ExecutionReport, TerminationReason},
-};
+use crate::job::JobResult;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ExecutionEvent {

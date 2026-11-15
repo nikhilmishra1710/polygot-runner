@@ -94,7 +94,7 @@ impl WorkerServer {
                     // Create the channel INSIDE the loop so each job gets a fresh event stream
                     let (event_tx, event_rx) = mpsc::sync_channel::<ExecutionEvent>(128);
                     let cancel_flag = Arc::new(AtomicBool::new(false));
-                    let cancel_clone = Arc::clone(&cancel_flag);
+                    let _cancel_clone = Arc::clone(&cancel_flag);
                     // Use thread::scope so we can safely borrow `self` in the background thread
                     let response = thread::scope(|s| {
                         // 1. Spawn the worker execution in a scoped background thread

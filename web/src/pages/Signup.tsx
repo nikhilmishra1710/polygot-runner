@@ -1,7 +1,7 @@
 // src/pages/Signup.tsx
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../hooks/useAuth";
 
 export default function Signup() {
   const { signup } = useAuth();
@@ -39,9 +39,9 @@ export default function Signup() {
     try {
       await signup(username, password);
       // The AuthProvider logs the user in, and PublicRoute redirects them to /ide
-    } catch (err: any) {
-      // Handle the 409 Conflict from the Go backend gracefully
-      if (err.response?.status === 409) {
+    } catch (err) {
+      const axiosError = err as { response?: { status?: number } };
+      if (axiosError.response?.status === 409) {
         setError("This username is already taken. Please choose another.");
       } else {
         setError("An unexpected error occurred. Please try again.");

@@ -11,13 +11,14 @@ use crate::{
 
 use super::RuntimeCommand;
 
+#[allow(dead_code)]
 pub struct StdProcessBackend;
 
 impl ProcessBackend for StdProcessBackend {
     fn launch(
         &self,
         command: &RuntimeCommand,
-        cgroup: &ExecutionCgroup,
+        _cgroup: &ExecutionCgroup,
     ) -> Result<RunningProcess, WorkerError> {
         let mut process = Command::new(&command.executable.path);
 

@@ -7,7 +7,7 @@ impl SeccompFilter {
     pub fn install() -> io::Result<()> {
         // Create the filter context with a default action to KILL the process on violation
         let mut ctx = ScmpFilterContext::new_filter(ScmpAction::KillProcess)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+            .map_err(|e| io::Error::other(e.to_string()))?;
 
         // A robust initial allowlist for Python.
         let allowed_syscalls = [
@@ -208,8 +208,7 @@ impl SeccompFilter {
             if let Ok(syscall) = ScmpSyscall::from_name(syscall_name) {
                 // Add the rule allowing this specific syscall
                 ctx.add_rule(ScmpAction::Allow, syscall).map_err(|e| {
-                    io::Error::new(
-                        io::ErrorKind::Other,
+                    io::Error::other(
                         format!("Failed to add {}: {}", syscall_name, e),
                     )
                 })?;
@@ -218,7 +217,7 @@ impl SeccompFilter {
 
         // Load the filter into the kernel
         ctx.load()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+            .map_err(|e| io::Error::other(e.to_string()))?;
 
         Ok(())
     }

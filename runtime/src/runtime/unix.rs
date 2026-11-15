@@ -29,6 +29,7 @@ pub fn kill_process_group_id(pid: u32) -> io::Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn create_process_group() -> io::Result<()> {
     let rc = unsafe { libc::setpgid(0, 0) };
 

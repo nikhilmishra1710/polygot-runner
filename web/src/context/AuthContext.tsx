@@ -1,9 +1,9 @@
 import {
   createContext,
-  useContext,
+  useCallback,
   useEffect,
-  useState,
   useMemo,
+  useState,
   type ReactNode,
 } from "react";
 import api from "../api/axios";
@@ -22,7 +22,8 @@ interface AuthContextType {
 }
 
 // 2. Initialize the Context
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+// eslint-disable-next-line react-refresh/only-export-components
+export const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -34,7 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const { data } = await api.get<User>("/verify");
         setUser(data);
-      } catch (error) {
+      } catch {
         setUser(null);
       } finally {
         setLoading(false);
@@ -53,28 +54,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // 4. Define the Authentication Methods
-  const login = async (username: string, password: string) => {
-    await api.post("/login", { username, password });
-    const { data } = await api.get<User>("/verify");
-    setUser(data);
-  };
+  const login = useCallback(
+    async (username: string, password: string) => {
+      await api.post("/login", { username, password });
+      const { data } = await api.get<User>("/verify");
+      setUser(data);
+    },
+    [],
+  );
 
-  const signup = async (username: string, password: string) => {
-    await api.post("/signup", { username, password });
-    await login(username, password);
-  };
+  const signup = useCallback(
+    async (username: string, password: string) => {
+      await api.post("/signup", { username, password });
+      await login(username, password);
+    },
+    [login],
+  );
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await api.post("/logout");
     } finally {
       setUser(null);
     }
-  };
+  }, []);
 
   const value = useMemo(
     () => ({ user, loading, login, signup, logout }),
-    [user, loading],
+    [user, loading, login, signup, logout],
   );
 
   return (
@@ -84,11 +91,3 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// 6. Export a custom hook for clean access in components
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  }
-  return context;
-}

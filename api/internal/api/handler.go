@@ -211,7 +211,7 @@ func (h *Handler) CancelExecution(w http.ResponseWriter, r *http.Request, id str
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
-	
+
 	h.manager.Store.UpdateState(context.Background(), id, StateCancelled, nil)
 
 	// 2. Kill the Rust gRPC process

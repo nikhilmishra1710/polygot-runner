@@ -1,18 +1,12 @@
 use clap::{Parser, ValueEnum};
 use runtime_worker::engine::ExecutionEngine;
-use runtime_worker::job::{ExecutionJob, JobId};
 use runtime_worker::model::{
-    ExecutionRequest, Language, ResourceLimits, SourceFile, TerminationReason,
+    ExecutionRequest, Language, ResourceLimits, SourceFile,
 };
-use runtime_worker::protocol::{WorkerRequest, WorkerResponse, receive, send};
-use runtime_worker::worker::{Worker, WorkerServer};
 use std::fs::File;
 use std::io::prelude::*;
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
-use std::time::Duration;
-use std::{process, thread};
-use tracing::{debug, error, info};
+use std::process;
+use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
@@ -62,7 +56,7 @@ fn main() {
                 let mut file = File::open(&file_path).unwrap();
                 let mut contents = String::new();
                 let _ = file.read_to_string(&mut contents);
-                if contents.len() <= 0 {
+                if contents.is_empty() {
                     error!("Error: The file is empty");
                     process::exit(0); // Exit with an error code
                 }
