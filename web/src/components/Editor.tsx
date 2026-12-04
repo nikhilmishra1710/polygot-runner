@@ -1,4 +1,3 @@
-// src/components/Editor.tsx
 import MonacoEditor from "@monaco-editor/react";
 
 interface EditorProps {
@@ -15,15 +14,25 @@ export default function Editor({
   disabled = false,
 }: EditorProps) {
   return (
-    <div style={{ height: "100%", width: "100%" }}>
+    <div className="h-full w-full bg-g-bg">
       <MonacoEditor
         language={monacoLanguage}
         value={code}
         onChange={(value) => onChange(value || "")}
+        theme="vs-dark"
         options={{
           minimap: { enabled: false },
-          fontSize: 14,
+          fontSize: 13.5,
+          lineHeight: 25,
+          fontFamily: "'JetBrains Mono', ui-monospace, Consolas, monospace",
+          padding: { top: 12 },
           readOnly: disabled,
+          smoothScrolling: true,
+          cursorBlinking: "smooth",
+          renderLineHighlight: "none",
+          overviewRulerLanes: 0,
+          hideCursorInOverviewRuler: true,
+          scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
         }}
       />
     </div>

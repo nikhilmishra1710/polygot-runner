@@ -1,79 +1,121 @@
-// src/App.tsx
-import { useState } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
+import { Group, Panel, Separator as PanelSeparator } from "react-resizable-panels";
 import { useExecution } from "../hooks/useExecution";
+import { useAuth } from "../hooks/useAuth";
 import { type Language, SUPPORTED_LANGUAGES } from "../types/language";
-
 import Header from "../components/Header";
+import LanguageRail from "../components/LanguageRail";
 import Editor from "../components/Editor";
 import OutputPanel from "../components/OutputPanel";
-import RunButton from "../components/RunButton";
 import StatusBar from "../components/StatusBar";
+import CommandPalette, { type PaletteAction } from "../components/CommandPalette";
 
 export default function IDE() {
   const [selectedLanguage, setSelectedLanguage] = useState<Language>(
     SUPPORTED_LANGUAGES[0],
   );
   const [code, setCode] = useState(selectedLanguage.starter_boilerplate);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const { status, stdout, stderr, run, cancel } = useExecution();
+  const { status, stdout, stderr, run, cancel, clear } = useExecution();
+  const { logout } = useAuth();
+  const running = status === "RUNNING";
 
-  const handleLanguageChange = (lang: Language) => {
+  const handleLanguageChange = useCallback((lang: Language) => {
     setSelectedLanguage(lang);
     setCode(lang.starter_boilerplate);
-  };
+  }, []);
+
+  const handleRun = useCallback(() => {
+    if (running) return;
+    run(code, selectedLanguage);
+  }, [running, run, code, selectedLanguage]);
+
+  // ⌘K / Ctrl-K toggles the palette; ⌘↵ / Ctrl-↵ runs the code
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      } else if (mod && e.key === "Enter") {
+        e.preventDefault();
+        handleRun();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [handleRun]);
+
+  const actions = useMemo<PaletteAction[]>(() => {
+    const list: PaletteAction[] = [
+      { id: "run", label: "Run code", hint: "⌘↵", run: handleRun },
+    ];
+    if (running) {
+      list.push({ id: "cancel", label: "Cancel execution", run: cancel });
+    }
+    list.push({ id: "clear", label: "Clear console", run: clear });
+    for (const lang of SUPPORTED_LANGUAGES) {
+      list.push({
+        id: `lang-${lang.id}`,
+        label: `Switch to ${lang.name}`,
+        run: () => handleLanguageChange(lang),
+      });
+    }
+    list.push({ id: "logout", label: "Sign out", run: () => void logout() });
+    return list;
+  }, [handleRun, running, cancel, clear, handleLanguageChange, logout]);
 
   return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        height: "100vh",
-        fontFamily: "sans-serif",
-      }}
-    >
+    <div className="flex h-screen flex-col bg-g-bg font-sans text-g-ink">
       <Header
         languages={SUPPORTED_LANGUAGES}
         selectedLanguage={selectedLanguage}
         onLanguageChange={handleLanguageChange}
-        disabled={status === "RUNNING"}
+        status={status}
+        onRun={handleRun}
+        onCancel={cancel}
+        onOpenPalette={() => setPaletteOpen(true)}
       />
 
-      {/* Main 50/50 Split Area */}
-      <div style={{ display: "flex", flex: 1, overflow: "hidden" }}>
-        {/* Editor Pane (Left 50%) */}
-        <div style={{ flex: "1 1 50%", borderRight: "1px solid #ccc" }}>
-          <Editor
-            code={code}
-            monacoLanguage={selectedLanguage.monacoLanguage}
-            onChange={(val) => setCode(val || "")}
-            disabled={status === "RUNNING"}
-          />
-        </div>
-
-        {/* Output Pane (Right 50%) */}
-        <div style={{ flex: "1 1 50%" }}>
-          <OutputPanel stdout={stdout} stderr={stderr} status={status} />
-        </div>
+      <div className="flex flex-1 overflow-hidden">
+        <Group className="h-full">
+          <Panel defaultSize={220} minSize={180} maxSize={320}>
+            <LanguageRail
+              languages={SUPPORTED_LANGUAGES}
+              selectedLanguage={selectedLanguage}
+              onLanguageChange={handleLanguageChange}
+              disabled={running}
+            />
+          </Panel>
+          <PanelSeparator className="w-[3px] bg-g-line transition-colors hover:bg-accent" />
+          <Panel defaultSize={500} minSize={300}>
+            <Editor
+              code={code}
+              monacoLanguage={selectedLanguage.monacoLanguage}
+              onChange={setCode}
+              disabled={running}
+            />
+          </Panel>
+          <PanelSeparator className="w-[3px] bg-g-line transition-colors hover:bg-accent" />
+          <Panel defaultSize={380} minSize={240}>
+            <OutputPanel
+              stdout={stdout}
+              stderr={stderr}
+              status={status}
+              onClear={clear}
+            />
+          </Panel>
+        </Group>
       </div>
 
-      {/* Footer / Control Bar */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "1rem",
-          backgroundColor: "#f8f9fa",
-          borderTop: "1px solid #dee2e6",
-        }}
-      >
-        <RunButton
-          status={status}
-          onRun={() => run(code, selectedLanguage)}
-          onCancel={cancel}
-        />
-        <StatusBar status={status} />
-      </div>
+      <StatusBar status={status} languageName={selectedLanguage.name} />
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        actions={actions}
+      />
     </div>
   );
 }

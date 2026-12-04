@@ -1,4 +1,5 @@
 import type { ExecutionState } from "../types/execution";
+import { Button } from "./ui/Button";
 
 interface RunButtonProps {
   status: ExecutionState;
@@ -10,28 +11,17 @@ export default function RunButton({ status, onRun, onCancel }: RunButtonProps) {
   const isRunning = status === "RUNNING";
 
   return (
-    <div style={{ display: "flex", gap: "1rem" }}>
-      <button
-        onClick={onRun}
-        disabled={isRunning}
-        style={{
-          padding: "0.5rem 1.5rem",
-          cursor: isRunning ? "not-allowed" : "pointer",
-        }}
-      >
+    <div className="flex gap-2">
+      <Button onClick={onRun} disabled={isRunning} variant="default">
         Run
-      </button>
-      <button
+      </Button>
+      <Button
         onClick={onCancel}
         disabled={!isRunning}
-        style={{
-          padding: "0.5rem 1.5rem",
-          cursor: !isRunning ? "not-allowed" : "pointer",
-          color: "red",
-        }}
+        variant="destructive"
       >
         Cancel
-      </button>
+      </Button>
     </div>
   );
 }

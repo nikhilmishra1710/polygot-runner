@@ -5,29 +5,74 @@ import { useExecution } from "../src/hooks/useExecution";
 import { EventType } from "../src/types/execution";
 import { SUPPORTED_LANGUAGES } from "../src/types/language";
 
-// Mock WebSocket Implementation
-let mockWsInstance: MockWebSocket | null = null;
+let mockWsInstance: {
+  onmessage: ((event: { data: string }) => void) | null;
+  onclose: (() => void) | null;
+  onerror: ((error: Error) => void) | null;
+  close: ReturnType<typeof vi.fn>;
+  url: string;
+} | null = null;
 
 class MockWebSocket {
-  url: string;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  onerror: ((error: Error) => void) | null = null;
-  close = vi.fn<(url?: string) => void>();
-
   constructor(url: string) {
-    this.url = url;
-    // eslint-disable-next-line @typescript-eslint/no-this-alias
-    mockWsInstance = this;
+    mockWsInstance = {
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      close: vi.fn(),
+      url,
+    };
   }
 }
+
+// Define property setters to keep mockWsInstance in sync
+Object.defineProperty(MockWebSocket.prototype, "onmessage", {
+  set(fn: ((event: { data: string }) => void) | null) {
+    if (mockWsInstance) mockWsInstance.onmessage = fn;
+  },
+  get() {
+    return mockWsInstance?.onmessage ?? null;
+  },
+});
+Object.defineProperty(MockWebSocket.prototype, "onclose", {
+  set(fn: (() => void) | null) {
+    if (mockWsInstance) mockWsInstance.onclose = fn;
+  },
+  get() {
+    return mockWsInstance?.onclose ?? null;
+  },
+});
+Object.defineProperty(MockWebSocket.prototype, "onerror", {
+  set(fn: ((error: Error) => void) | null) {
+    if (mockWsInstance) mockWsInstance.onerror = fn;
+  },
+  get() {
+    return mockWsInstance?.onerror ?? null;
+  },
+});
+Object.defineProperty(MockWebSocket.prototype, "close", {
+  get() {
+    return mockWsInstance?.close ?? (() => {});
+  },
+});
+
+vi.mock("../src/api/axios", () => ({
+  default: {
+    post: vi.fn(),
+  },
+}));
+
+vi.stubGlobal("WebSocket", MockWebSocket);
+
+import api from "../src/api/axios";
+const mockPost = vi.mocked(api.post) as ReturnType<typeof vi.fn>;
 
 describe("useExecution Hook Flow", () => {
   const pythonLang = SUPPORTED_LANGUAGES.find((l) => l.id === "python")!;
 
   beforeEach(() => {
-    vi.stubGlobal("fetch", vi.fn());
-    vi.stubGlobal("WebSocket", MockWebSocket);
+    vi.clearAllMocks();
+    mockPost.mockReset();
     mockWsInstance = null;
   });
 
@@ -36,27 +81,20 @@ describe("useExecution Hook Flow", () => {
   });
 
   it("successfully executes code and streams stdout to the state", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ id: "job-123" }),
-    } as Response);
+    mockPost.mockResolvedValueOnce({
+      data: { id: "job-123" },
+    });
 
     const { result } = renderHook(() => useExecution());
     const testCode = 'print("Integration Test")';
 
-    // 1. Run the execution
     await act(async () => {
       result.current.run(testCode, pythonLang);
     });
 
-    // Verify API was called correctly
-    expect(fetch).toHaveBeenCalledWith("http://localhost:8080/v1/executions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        language: "python",
-        files: [{ path: "main.py", contents: btoa(testCode) }],
-      }),
+    expect(mockPost).toHaveBeenCalledWith("/executions", {
+      language: "python",
+      files: [{ path: "main.py", contents: btoa(testCode) }],
     });
 
     expect(result.current.status).toBe("RUNNING");
@@ -64,7 +102,6 @@ describe("useExecution Hook Flow", () => {
       "ws://localhost:8080/v1/executions/job-123/stream",
     );
 
-    // 2. Stream STDOUT (Wrapped in act to prevent React warnings)
     act(() => {
       mockWsInstance!.onmessage!({
         data: JSON.stringify({ type: EventType.STARTED }),
@@ -79,7 +116,6 @@ describe("useExecution Hook Flow", () => {
 
     expect(result.current.stdout).toBe("Integration Test\n");
 
-    // 3. Complete the execution
     act(() => {
       mockWsInstance!.onmessage!({
         data: JSON.stringify({ type: EventType.FINISHED }),
@@ -91,10 +127,9 @@ describe("useExecution Hook Flow", () => {
   });
 
   it("handles cancellation", async () => {
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      json: async () => ({ id: "job-cancel-123" }),
-    } as Response);
+    mockPost
+      .mockResolvedValueOnce({ data: { id: "job-cancel-123" } })
+      .mockResolvedValueOnce({ status: 204 });
 
     const { result } = renderHook(() => useExecution());
 
@@ -102,25 +137,21 @@ describe("useExecution Hook Flow", () => {
       result.current.run("while True: pass", pythonLang);
     });
 
-    // Trigger cancel
     await act(async () => {
       await result.current.cancel();
     });
 
-    // Verify cancellation API was called and state updated
-    expect(fetch).toHaveBeenCalledWith(
-      "http://localhost:8080/v1/executions/job-cancel-123/cancel",
-      expect.objectContaining({ method: "POST" }),
-    );
+    const calls = mockPost.mock.calls;
+    expect(calls[calls.length - 1][0]).toBe("/executions/job-cancel-123/cancel");
     expect(result.current.status).toBe("CANCELLED");
     expect(mockWsInstance!.close).toHaveBeenCalled();
   });
 
   it("handles API/WebSocket failures", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ id: "job-fail-123" }),
-    } as Response);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockPost.mockResolvedValueOnce({
+      data: { id: "job-fail-123" },
+    });
 
     const { result } = renderHook(() => useExecution());
 
@@ -128,19 +159,18 @@ describe("useExecution Hook Flow", () => {
       result.current.run("print('fail')", pythonLang);
     });
 
-    // Simulate WebSocket error
     act(() => {
       mockWsInstance!.onerror!(new Error("Connection refused"));
     });
 
     expect(result.current.status).toBe("FAILED");
+    errorSpy.mockRestore();
   });
 
   it("successfully streams stdout and stderr separately", async () => {
-    vi.mocked(fetch).mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ id: "job-123" }),
-    } as Response);
+    mockPost.mockResolvedValueOnce({
+      data: { id: "job-123" },
+    });
 
     const { result } = renderHook(() => useExecution());
 
@@ -153,7 +183,6 @@ describe("useExecution Hook Flow", () => {
         data: JSON.stringify({ type: EventType.STARTED }),
       });
 
-      // Send stdout
       mockWsInstance!.onmessage!({
         data: JSON.stringify({
           type: EventType.STDOUT,
@@ -161,7 +190,6 @@ describe("useExecution Hook Flow", () => {
         }),
       });
 
-      // Send stderr
       mockWsInstance!.onmessage!({
         data: JSON.stringify({
           type: EventType.STDERR,

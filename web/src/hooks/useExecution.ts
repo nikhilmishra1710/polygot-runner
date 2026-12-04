@@ -70,5 +70,11 @@ export function useExecution() {
     }
   };
 
-  return { status, stdout, stderr, run, cancel };
+  const clear = () => {
+    setStdout("");
+    setStderr("");
+    setStatus("IDLE");
+  };
+
+  return { status, stdout, stderr, run, cancel, clear };
 }
