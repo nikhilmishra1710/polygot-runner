@@ -1,0 +1,85 @@
+version: "3.8"
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./web/dist:/usr/share/nginx/html:ro
+    networks:
+      - frontend
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.api
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - WORKER_ADDR=${WORKER_ADDR:-worker:50051}
+      - API_ADDR=${API_ADDR:-0.0.0.0:8080}
+      - CORS_ORIGIN=${CORS_ORIGIN}
+      - COOKIE_SECURE=${COOKIE_SECURE:-true}
+      - COOKIE_MAX_AGE=${COOKIE_MAX_AGE:-3600}
+    # NO ports exposed to host - only via nginx
+    depends_on:
+      postgres:
+        condition: service_healthy
+      worker:
+        condition: service_started
+    networks:
+      - frontend
+      - backend
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.worker
+    privileged: true
+    cgroup: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+    networks:
+      - backend
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ide_user}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: ${POSTGRES_DB:-ide_runtime}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ide_user} -d ${POSTGRES_DB:-ide_runtime}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backend
+    secrets:
+      - postgres_password
+    restart: unless-stopped
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: true
+
+volumes:
+  pgdata:
+
+secrets:
+  postgres_password:
+    external: true

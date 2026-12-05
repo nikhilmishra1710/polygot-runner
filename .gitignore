@@ -29,3 +29,4 @@ tmp/
 .env
 .env.*
 !.env.example
+!.env.prod.example

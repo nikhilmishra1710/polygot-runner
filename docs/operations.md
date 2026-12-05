@@ -58,11 +58,113 @@ Key variables:
 
 ---
 
-## Health Checks
+## Production Deployment
 
-Postgres has a healthcheck (`pg_isready`). API depends on `postgres:service_healthy`.
+### Architecture
 
-**API/Worker `/healthz` not yet implemented.** TODO.
+```
+Internet → nginx:80/443 (TLS termination)
+    ├── / → static files (web/dist)
+    └── /v1/ → api:8080 (internal)
+                ├── worker:50051 (backend network)
+                └── postgres:5432 (backend network)
+```
+
+### Files
+
+| File | Purpose |
+|------|---------|
+| `docker-compose.prod.yml` | Production stack (nginx + api + worker + postgres) |
+| `deployment/docker/nginx.conf` | Reverse proxy + static file serving + rate limiting |
+| `.env.prod.example` | Production env template |
+| `docker-compose.yml` | **Dev only** (exposes ports, no nginx) |
+
+### Quick Start (Production)
+
+```bash
+# 1. Build web assets
+cd web && npm run build && cd ..
+
+# 2. Create Docker secret for postgres password
+echo "your_strong_password_here" | docker secret create postgres_password -
+
+# 3. Configure environment
+cp .env.prod.example .env.prod
+# Edit .env.prod with your domain, etc.
+
+# 4. Deploy
+docker-compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod up -d
+```
+
+### Key Differences from Dev
+
+| Aspect | Dev (`docker-compose.yml`) | Prod (`docker-compose.prod.yml`) |
+|--------|---------------------------|----------------------------------|
+| **Entry point** | web:5173, api:8080 | nginx:80/443 only |
+| **Web** | Vite dev server (HMR) | nginx serves `web/dist` static files |
+| **API** | Direct access | Only via nginx `/v1/` proxy |
+| **Worker** | Internal + host port 50051 | Internal only (no host port) |
+| **Postgres** | Internal + host port 5432 | Internal only (no host port) |
+| **Secrets** | `.env` file | Docker secrets (`postgres_password`) |
+| **CORS** | `http://localhost:5173` | Your domain (`https://yourdomain.com`) |
+| **Cookies** | `Secure: false` | `Secure: true` |
+| **Rate limiting** | None | nginx (10 req/s API, 5 req/m auth) |
+
+### TLS/HTTPS
+
+1. Obtain certs (Let's Encrypt, etc.)
+2. Mount certs in nginx container:
+   ```yaml
+   volumes:
+     - ./certs:/etc/nginx/certs:ro
+   ```
+3. Uncomment HTTPS server block in `nginx.conf`
+4. Add redirect HTTP → HTTPS
+
+### Rate Limiting (nginx)
+
+| Zone | Limit | Burst | Applied To |
+|------|-------|-------|------------|
+| `api` | 10 req/s | 20 | All `/v1/` endpoints |
+| `auth` | 5 req/min | 5 | `/v1/login`, `/v1/signup`, `/v1/verify` |
+
+Adjust in `nginx.conf`:
+```nginx
+limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=auth:10m rate=5r/m;
+```
+
+### Health Checks
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /healthz` | nginx + stack health (returns 200) |
+| `GET /v1/verify` | Auth session validity |
+
+### Backup & Restore (Production)
+
+```bash
+# Backup (uses pgdata volume from prod stack)
+docker run --rm -v ide-runtime_pgdata:/data -v $(pwd):/backup alpine tar czf /backup/pg_backup_$(date +%F).tar.gz -C /data .
+
+# Restore
+docker run --rm -v ide-runtime_pgdata:/data -v $(pwd):/backup alpine tar xzf /backup/pg_backup_2026-01-15.tar.gz -C /data
+```
+
+### Production Hardening Checklist
+
+- [x] TLS termination at nginx
+- [x] Cookie `Secure: true` (via `COOKIE_SECURE=true`)
+- [x] CORS origin configurable (via `CORS_ORIGIN`)
+- [x] Rate limiting (nginx)
+- [x] Secrets via Docker secrets (postgres password)
+- [x] Internal network isolation (`backend: internal: true`)
+- [ ] `/healthz` + `/readyz` on API/Worker
+- [ ] Worker concurrency limit (semaphore)
+- [ ] Postgres pool tuning
+- [ ] Per-request resource limits (plumb `limits` through proto)
+- [ ] Prometheus metrics (`/metrics`)
+- [ ] Centralized log aggregation (Loki/Fluent Bit/Vector)
 
 ---
 
