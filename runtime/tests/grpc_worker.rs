@@ -20,7 +20,7 @@ async fn setup_grpc_test_client() -> ExecutionServiceClient<Channel> {
     let addr = listener.local_addr().unwrap();
 
     let worker = Worker::new();
-    let grpc_server = GrpcWorkerServer::new(worker);
+    let grpc_server = GrpcWorkerServer::new(worker, 4);
 
     // Spawn the server in the background
     tokio::spawn(async move {

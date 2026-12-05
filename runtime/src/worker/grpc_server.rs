@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use tokio::sync::mpsc as tokio_mpsc;
+use tokio::sync::Semaphore;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
@@ -27,13 +28,20 @@ use crate::worker::worker::Worker;
 // 2. Define the Server Struct
 pub struct GrpcWorkerServer {
     worker: Arc<Worker>,
+    semaphore: Arc<Semaphore>,
 }
 
 impl GrpcWorkerServer {
-    pub fn new(worker: Worker) -> Self {
+    pub fn new(worker: Worker, max_concurrent: usize) -> Self {
         Self {
             worker: Arc::new(worker),
+            semaphore: Arc::new(Semaphore::new(max_concurrent)),
         }
+    }
+
+    /// Returns the number of available permits (for testing/monitoring)
+    pub fn available_permits(&self) -> usize {
+        self.semaphore.available_permits()
     }
 }
 
@@ -46,6 +54,11 @@ impl ExecutionService for GrpcWorkerServer {
         &self,
         request: Request<ExecuteRequest>,
     ) -> Result<Response<Self::ExecuteStream>, Status> {
+        // Acquire semaphore permit before starting work
+        // This provides backpressure when max_concurrent is reached
+        let permit = self.semaphore.clone().acquire_owned().await
+            .map_err(|_| Status::resource_exhausted("worker at capacity"))?;
+
         let req = request.into_inner();
 
         // Convert Proto Request -> Internal Request
@@ -82,7 +95,10 @@ impl ExecutionService for GrpcWorkerServer {
         });
 
         // 2. Spawn a blocking thread to run the execution engine
+        // The permit is moved into the blocking task and dropped when done,
+        // releasing the semaphore slot.
         tokio::task::spawn_blocking(move || {
+            let _permit = permit; // Hold permit for duration of execution
             let _ = worker.execute_with_events(job, sync_tx, cancel_clone);
             // When this function finishes, sync_tx is dropped,
             // which cleanly ends the bridging loop below.

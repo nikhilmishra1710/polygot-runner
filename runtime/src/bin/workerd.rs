@@ -21,10 +21,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Configure the gRPC address (0.0.0.0 allows external connections for scaling)
     let addr: SocketAddr = "0.0.0.0:50051".parse()?;
 
-    info!("Starting Worker gRPC Server on {}", addr);
+    // Read max concurrent executions from env (default: number of CPUs)
+    let max_concurrent = std::env::var("WORKER_MAX_CONCURRENT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(num_cpus::get);
+
+    info!("Starting Worker gRPC Server on {} (max_concurrent={})", addr, max_concurrent);
 
     let worker = Worker::new(); // Ensure your Worker struct implements Clone
-    let grpc_server = GrpcWorkerServer::new(worker);
+    let grpc_server = GrpcWorkerServer::new(worker, max_concurrent);
 
     Server::builder()
         .add_service(ExecutionServiceServer::new(grpc_server))
