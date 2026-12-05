@@ -1,19 +1,39 @@
-FROM rust:1-slim-bookworm
+# Build stage
+FROM rust:1-slim-bookworm AS builder
 
+# Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 g++ libseccomp-dev protobuf-compiler libprotobuf-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
 
-# Pre-cache dependencies
-COPY runtime/Cargo.toml runtime/Cargo.lock ./runtime/
-RUN mkdir -p runtime/src && echo "fn main() {}" > runtime/src/main.rs
-RUN cd runtime && cargo build
-
-# Build actual code
+# Copy runtime source
 COPY runtime/ ./runtime/
-COPY proto/ ./proto/
-RUN cd runtime && cargo build --bin workerd
 
-CMD ["/src/runtime/target/debug/workerd"]
+# Copy proto files to where build.rs expects them (../proto relative to runtime/)
+COPY proto/ ./proto/
+
+# Build with release profile
+RUN cd runtime && cargo build --release --bin workerd
+
+# Runtime stage - minimal image
+FROM debian:stable-slim AS runtime
+
+# Install only runtime dependencies (no build tools)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libseccomp2 python3 g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# Copy the release binary
+COPY --from=builder /src/runtime/target/release/workerd /app/workerd
+
+# Create non-root user for security
+RUN useradd -r -s /bin/false -u 1000 appuser && chown appuser:appuser /app/workerd
+USER appuser
+
+EXPOSE 50051
+
+CMD ["/app/workerd"]
