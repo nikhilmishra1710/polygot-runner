@@ -54,8 +54,8 @@ services:
 
   web:
     build:
-      context: ./web
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: deployment/docker/Dockerfile.web.dev
     ports:
       - "${WEB_PORT:-5173}:5173"
     environment:

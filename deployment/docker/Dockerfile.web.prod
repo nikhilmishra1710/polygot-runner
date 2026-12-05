@@ -10,5 +10,4 @@ WORKDIR /app
 RUN npm install -g serve
 COPY --from=builder /app/dist ./dist
 EXPOSE 5173
-# Serve on 5173 to match Vite's default port for easier E2E testing
 CMD ["serve", "-s", "dist", "-l", "5173"]
