@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -27,14 +29,28 @@ type Handler struct {
 	manager      *ExecutionManager
 	userStore    UserStore
 	sessionStore SessionStore
+	cookieSecure bool
+	cookieMaxAge int
 }
 
 func NewHandler(wc pb.ExecutionServiceClient, manager *ExecutionManager, us UserStore, ss SessionStore) *Handler {
+	cookieSecure := false
+	if v := os.Getenv("COOKIE_SECURE"); v == "true" || v == "1" {
+		cookieSecure = true
+	}
+	cookieMaxAge := 86400
+	if v := os.Getenv("COOKIE_MAX_AGE"); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil {
+			cookieMaxAge = parsed
+		}
+	}
 	return &Handler{
 		workerClient: wc,
 		manager:      manager,
 		userStore:    us,
 		sessionStore: ss,
+		cookieSecure: cookieSecure,
+		cookieMaxAge: cookieMaxAge,
 	}
 }
 
@@ -307,9 +323,9 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		Name:     "session_token",
 		Value:    token,
 		Path:     "/",
-		MaxAge:   24 * 60 * 60,
+		MaxAge:   h.cookieMaxAge,
 		HttpOnly: true,
-		Secure:   false,
+		Secure:   h.cookieSecure,
 		SameSite: http.SameSiteLaxMode,
 	}
 

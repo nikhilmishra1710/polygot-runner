@@ -24,3 +24,8 @@ node_modules/
 
 # Temporary
 tmp/
+
+# Environment files (secrets)
+.env
+.env.*
+!.env.example

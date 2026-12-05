@@ -10,11 +10,14 @@ Complete list of configurable knobs across all components.
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
-| `WORKER_ADDR` | `127.0.0.1:50051` | No | gRPC address of Rust worker (`workerd`) |
+| `WORKER_ADDR` | `worker:50051` | No | gRPC address of Rust worker (`workerd`) |
 | `API_ADDR` | `0.0.0.0:8080` | No | HTTP listen address for REST + WebSocket |
 | `DATABASE_URL` | *(unset)* | No | Postgres DSN (e.g., `postgres://user:pass@host:5432/db?sslmode=disable`). Unset → in-memory store |
+| `CORS_ORIGIN` | `http://localhost:5173` | No | CORS `Access-Control-Allow-Origin` for web |
+| `COOKIE_SECURE` | `false` | No | Set `true` behind HTTPS (required for production) |
+| `COOKIE_MAX_AGE` | `86400` | No | Session cookie TTL in seconds (default 24h) |
 
-### Web IDE (`web/.env` or build-time)
+### Web IDE (`web/` — build-time via `VITE_*`)
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -24,20 +27,52 @@ Complete list of configurable knobs across all components.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| *(none)* | — | Listens on `0.0.0.0:50051` fixed; no env vars currently |
+| `RUST_LOG` | `info` | Tracing log filter (e.g., `debug`, `runtime_worker=trace`) |
+
+### PostgreSQL (`docker-compose.yml`)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `POSTGRES_USER` | `ide_user` | Database user |
+| `POSTGRES_PASSWORD` | *(required)* | Database password — **no default** |
+| `POSTGRES_DB` | `ide_runtime` | Database name |
+| `POSTGRES_PORT` | `5432` | Host port mapping |
+
+### Port Mappings (all optional)
+
+| Variable | Default | Service |
+|----------|---------|---------|
+| `POSTGRES_PORT` | `5432` | postgres |
+| `WORKER_PORT` | `50051` | worker gRPC |
+| `API_PORT` | `8080` | API HTTP |
+| `WEB_PORT` | `5173` | Web dev server |
 
 ---
 
-## Hardcoded Values (Need Externalization)
+## Using `.env` (Recommended)
+
+1. Copy `.env.example` to `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Edit `.env` with your values (generate a strong `POSTGRES_PASSWORD`)
+3. Run:
+   ```bash
+   docker-compose up -d
+   ```
+
+**`.env` is gitignored** — never commit secrets.
+
+---
+
+## Hardcoded Values (Remaining)
 
 | Location | Value | Should Be Configurable |
 |----------|-------|------------------------|
-| `api/cmd/server/main.go:156` | CORS `Access-Control-Allow-Origin: http://localhost:5173` | Yes — per-deployment origin |
-| `api/internal/api/handler.go:312` | Cookie `Secure: false` | Yes — must be `true` behind TLS |
-| `api/internal/api/handler.go:310` | Cookie `MaxAge: 24h` | Yes — session TTL |
 | `runtime/src/runtime/child_bootstrap.rs:70` | Tmpfs size `64 * 1024 * 1024` (64 MB) | Yes — per-request or global |
-| `runtime/src/model/resource_limits.rs:15-25` | Default limits: 10s wall/CPU, 256MB, 64 pids | **Per-request limits via proto not plumbed** (see below) |
+| `runtime/src/model/resource_limits.rs:15-25` | Default limits: 10s wall/CPU, 256MB, 64 pids | **Per-request limits via proto not plumbed** |
 | `runtime/src/worker/grpc_server.rs:160` | `ResourceLimits::default()` hardcoded | **Per-request limits via proto not plumbed** |
+| `runtime/src/bin/workerd.rs:22` | Worker listen `0.0.0.0:50051` fixed | Yes — env var |
 
 ---
 
@@ -98,34 +133,30 @@ postgres://user:password@host:port/database?sslmode=disable
 
 ---
 
-## Docker Compose Override Example
+## Production Hardening
 
-```yaml
-# docker-compose.override.yml
-services:
-  api:
-    environment:
-      - DATABASE_URL=postgres://prod_user:prod_pass@prod-db:5432/ide_runtime?sslmode=require
-      - WORKER_ADDR=worker:50051
-      - API_ADDR=0.0.0.0:8080
-    # Add CORS override via code change (not env yet)
+For production deployments, **must** set:
 
-  worker:
-    # No env vars currently
-
-  web:
-    environment:
-      - VITE_API_URL=https://api.yourdomain.com/v1
+```bash
+# .env.prod (example)
+POSTGRES_PASSWORD=strong_random_password_here
+DATABASE_URL=postgres://user:strong_random_password_here@db:5432/ide_runtime?sslmode=require
+CORS_ORIGIN=https://yourdomain.com
+COOKIE_SECURE=true
+COOKIE_MAX_AGE=3600  # 1 hour
+RUST_LOG=info
 ```
+
+And use Docker secrets or external secret manager instead of `.env` file.
 
 ---
 
 ## Summary: What to Externalize Next
 
 Priority order:
-1. **CORS origin** (API) — blocker for non-localhost deploy
-2. **Cookie `Secure` flag** (API) — security requirement for HTTPS
-3. **Per-request resource limits** (proto → worker) — core feature
-4. **Tmpfs size** (worker) — workload-dependent
-5. **Session TTL** (API) — policy-dependent
-6. **Worker listen address** — currently fixed
+1. **Per-request resource limits** (proto → worker) — core feature
+2. **Tmpfs size** (worker) — workload-dependent
+3. **Worker listen address** — currently fixed
+4. **Session TTL** — now configurable via `COOKIE_MAX_AGE` ✓
+5. **CORS origin** — now configurable via `CORS_ORIGIN` ✓
+6. **Cookie `Secure` flag** — now configurable via `COOKIE_SECURE` ✓

@@ -4,13 +4,18 @@ services:
   postgres:
     image: postgres:15-alpine
     environment:
-      POSTGRES_USER: ide_user
-      POSTGRES_PASSWORD: ide_password
-      POSTGRES_DB: ide_runtime
+      POSTGRES_USER: ${POSTGRES_USER:-ide_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-ide_runtime}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ide_user} -d ${POSTGRES_DB:-ide_runtime}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
   worker:
     build:
@@ -21,30 +26,37 @@ services:
     volumes:
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
     ports:
-      - "50051:50051"
+      - "${WORKER_PORT:-50051}:50051"
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
 
   api:
     build:
       context: .
       dockerfile: deployment/docker/Dockerfile.api
     environment:
-      - DATABASE_URL=postgres://ide_user:ide_password@postgres:5432/ide_runtime?sslmode=disable
-      - WORKER_ADDR=worker:50051
-      - API_ADDR=0.0.0.0:8080
+      - DATABASE_URL=${DATABASE_URL}
+      - WORKER_ADDR=${WORKER_ADDR:-worker:50051}
+      - API_ADDR=${API_ADDR:-0.0.0.0:8080}
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
+      - COOKIE_MAX_AGE=${COOKIE_MAX_AGE:-86400}
     ports:
-      - "8080:8080"
+      - "${API_PORT:-8080}:8080"
     depends_on:
-      - postgres
-      - worker
+      postgres:
+        condition: service_healthy
+      worker:
+        condition: service_started
 
   web:
     build:
       context: ./web
       dockerfile: Dockerfile
     ports:
-      - "5173:5173"
+      - "${WEB_PORT:-5173}:5173"
     environment:
-      - VITE_API_URL=http://localhost:8080/v1
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:8080/v1}
     depends_on:
       - api
 

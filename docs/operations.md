@@ -9,6 +9,11 @@ This document covers deploying, monitoring, and troubleshooting the polyglot exe
 ### docker-compose (Development / Single-Host)
 
 ```bash
+# 1. Configure secrets (first time only)
+cp .env.example .env
+# Edit .env with strong passwords
+
+# 2. Start stack
 docker-compose up -d
 ```
 
@@ -16,10 +21,10 @@ Brings up 4 services:
 
 | Service | Image | Ports | Notes |
 |---------|-------|-------|-------|
-| `postgres` | `postgres:15-alpine` | `5432` | Persistent volume `pgdata` |
-| `worker` | `deployment/docker/Dockerfile.worker` | `50051` | **Privileged**, host cgroup mount |
-| `api` | `deployment/docker/Dockerfile.api` | `8080` | Depends on postgres + worker |
-| `web` | `web/Dockerfile` | `5173` | Vite dev server in container |
+| `postgres` | `postgres:15-alpine` | `5432` | Persistent volume `pgdata`, healthcheck |
+| `worker` | `deployment/docker/Dockerfile.worker` | `50051` | **Privileged**, host cgroup mount, `RUST_LOG` |
+| `api` | `deployment/docker/Dockerfile.api` | `8080` | Depends on postgres (healthy) + worker |
+| `web` | `web/Dockerfile` | `5173` | Vite dev server, `VITE_API_URL` |
 
 **Worker requirements (critical):**
 ```yaml
@@ -32,31 +37,32 @@ worker:
 
 Without `privileged: true` and the host cgroup mount, the sandbox **cannot** create namespaces or write cgroup limits.
 
-### Environment Variables
+### Environment Variables (via `.env`)
 
-#### API (`api/cmd/server/main.go`)
+All configuration is driven by `.env` (gitignored). See `docs/configuration.md` for full table.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `WORKER_ADDR` | `127.0.0.1:50051` | gRPC address of Rust worker |
-| `API_ADDR` | `0.0.0.0:8080` | HTTP listen address |
-| `DATABASE_URL` | *(unset)* | Postgres DSN; unset → in-memory store |
+Key variables:
 
-#### Web (`web/Dockerfile`, `vite.config.ts`)
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `VITE_API_URL` | `http://localhost:8080/v1` | Base URL for REST + WS (build-time) |
-
-#### Worker
-
-No environment variables currently; listens on `0.0.0.0:50051` fixed.
+| Component | Variable | Default | Notes |
+|-----------|----------|---------|-------|
+| **Postgres** | `POSTGRES_PASSWORD` | *(required)* | **No default** — must set in `.env` |
+| **Postgres** | `POSTGRES_USER` | `ide_user` | |
+| **Postgres** | `POSTGRES_DB` | `ide_runtime` | |
+| **API** | `DATABASE_URL` | *(derived)* | Auto-composed from postgres vars in `.env.example` |
+| **API** | `WORKER_ADDR` | `worker:50051` | Internal docker DNS name |
+| **API** | `CORS_ORIGIN` | `http://localhost:5173` | Change for prod domain |
+| **API** | `COOKIE_SECURE` | `false` | **Must be `true` behind HTTPS** |
+| **API** | `COOKIE_MAX_AGE` | `86400` | Session TTL seconds |
+| **Worker** | `RUST_LOG` | `info` | `debug` for verbose |
+| **Web** | `VITE_API_URL` | `http://localhost:8080/v1` | Build-time baked into JS |
 
 ---
 
 ## Health Checks
 
-**Currently not implemented.** TODO: add `/healthz` and `/readyz` endpoints to API and worker for orchestration probes.
+Postgres has a healthcheck (`pg_isready`). API depends on `postgres:service_healthy`.
+
+**API/Worker `/healthz` not yet implemented.** TODO.
 
 ---
 
