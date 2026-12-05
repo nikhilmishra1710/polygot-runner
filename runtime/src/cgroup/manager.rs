@@ -3,12 +3,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+use tracing::{debug, info};
+
 pub struct ExecutionCgroup {
     path: PathBuf,
 }
 
 impl ExecutionCgroup {
     pub fn create() -> io::Result<Self> {
+        info!("cgroup:create");
         // Ensure cgroups v2 is available here if needed
         let id = Uuid::new_v4().to_string();
 
@@ -29,12 +32,14 @@ impl ExecutionCgroup {
     }
 
     pub fn set_memory_limit(&self, bytes: u64) -> io::Result<()> {
+        debug!(bytes, "cgroup:memory-limit");
         // memory.max sets the hard limit for memory usage in bytes.
         // If the process exceeds this, the kernel's OOM killer will terminate it.
         std::fs::write(self.path.join("memory.max"), bytes.to_string())
     }
 
     pub fn set_pid_limit(&self, limit: u32) -> io::Result<()> {
+        debug!(limit, "cgroup:pid-limit");
         // pids.max prevents fork bombs by limiting the total number of
         // processes/threads allowed inside this cgroup.
         std::fs::write(self.path.join("pids.max"), limit.to_string())
@@ -61,6 +66,7 @@ impl ExecutionCgroup {
 
 impl Drop for ExecutionCgroup {
     fn drop(&mut self) {
+        info!(path = ?self.path, "cgroup:drop");
         // 1. Kill any remaining processes in the cgroup
         let procs_path = self.path.join("cgroup.procs");
         if let Ok(content) = std::fs::read_to_string(&procs_path) {

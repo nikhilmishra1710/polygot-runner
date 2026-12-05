@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Implementation Status
+Implemented: compile/execute split in `execution_engine.rs` via `ExecutionPlan`.
+
 ## Context
 For compiled languages (C++, Rust, etc.), we need to compile source code before execution. The question is whether to perform compilation and execution in the same sandboxed environment or to separate them.
 

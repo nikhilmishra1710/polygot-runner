@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"log"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,6 +26,9 @@ func (s *PostgresUserStore) Create(ctx context.Context, user *User) error {
 	query := `INSERT INTO users (id, username, hashed_password, created_at, modified_at) 
 	          VALUES ($1, $2, $3, $4, $5)`
 	_, err := s.db.Exec(ctx, query, user.ID, user.UserName, user.HashedPassword, user.CreatedAt, user.ModifiedAt)
+	if err != nil {
+		log.Printf("store:postgres:user-create:failed user=%s err=%v", user.ID, err)
+	}
 	return err
 }
 
@@ -98,6 +102,9 @@ func (s *PostgresExecutionStore) Create(ctx context.Context, exec *Execution) er
 	reqBytes, _ := json.Marshal(exec.Request)
 	query := `INSERT INTO executions (id, user_id, state, request, created_at) VALUES ($1, $2, $3, $4, $5)`
 	_, err := s.db.Exec(ctx, query, exec.ID, exec.UserID, string(exec.State), reqBytes, exec.CreatedAt)
+	if err != nil {
+		log.Printf("store:postgres:exec-create:failed job_id=%s err=%v", exec.ID, err)
+	}
 	return err
 }
 
@@ -136,8 +143,20 @@ func (s *PostgresExecutionStore) UpdateState(ctx context.Context, id string, sta
 		WHERE id = $3 
 		AND state NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')`
 
-	_, err := s.db.Exec(ctx, query, string(state), resBytes, id)
-	return err
+	res, err := s.db.Exec(ctx, query, string(state), resBytes, id)
+	if err != nil {
+		log.Printf("store:postgres:update-state:error job_id=%s state=%s err=%v", id, state, err)
+		return err
+	}
+	if res.RowsAffected() == 0 {
+		// No rows updated - either not found or already terminal
+		var curState string
+		s.db.QueryRow(ctx, `SELECT state FROM executions WHERE id = $1`, id).Scan(&curState)
+		if curState != "" {
+			log.Printf("store:postgres:update-state:blocked job_id=%s current=%s requested=%s", id, curState, state)
+		}
+	}
+	return nil
 }
 
 func (s *PostgresExecutionStore) AppendEvent(ctx context.Context, id string, event *pb.ExecutionEvent) error {

@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Implementation Status
+Implemented: Rust edition 2024 worker crate in `runtime/`.
+
 ## Context
 The execution worker needs to be a performant, safe, low-level system that can interact with Linux primitives (namespaces, cgroups, seccomp) and execute user code securely.
 

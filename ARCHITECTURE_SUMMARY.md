@@ -1,8 +1,8 @@
 # Polyglot Execution Platform - Architecture Summary
 
-## Current Implementation Status (as of 2026-09-04)
+## Current Implementation Status (as of 2026-12-05)
 
-###  COMPLETED COMPONENTS
+### COMPLETED COMPONENTS
 
 #### Runtime Worker (`runtime/`)
 - **Execution Engine** (`runtime/src/engine/`): Coordinates workspace creation, language selection, sandbox setup, compilation/execution, and result collection
@@ -12,23 +12,35 @@
   - CppRuntime: Handles C++ compilation (g++) and execution (./a.out)
 - **Sandbox Implementation** (`runtime/src/runtime/`):
   - **Namespaces**: User, Mount, PID, UTS, IPC, Network isolation
-  - **Resource Control**: cgroups v2 for memory, pids, CPU, I/O limits
-  - **Syscall Filtering**: seccomp with whitelist of safe syscalls
-  - **Filesystem Isolation**: pivot_root, /proc and /dev bind mounts, tmpfs for /tmp
-  - **Process Model**: Double-fork pattern for proper PID namespace initialization
-  - **Privilege Dropping**: User namespace maps to unprivileged user on host
+  - **Resource Control**: cgroups v2 for memory, pids, CPU limits
+  - **Syscall Filtering**: seccomp with an allowlist of safe syscalls
+  - **Filesystem Isolation**: pivot_root, read-only system binds, tmpfs for /tmp, writable /workspace
+  - **Process Model**: Double-fork pattern (PID 1 reaper + PID 2 payload) for proper PID namespace initialization
+  - **Privilege Dropping**: User namespace maps to an unprivileged UID/GID on host
 - **Toolchain Abstraction** (`runtime/src/toolchain/`): Locates and manages compilers/interpreters
-- **Protocol Layer** (`runtime/src/protocol/`): gRPC communication between CLI and worker server (tonic)
-- **Testing Suite**: Comprehensive unit and integration tests for all components
+- **gRPC Worker Server** (`runtime/src/bin/workerd.rs`): tonic server on `:50051`
+- **Testing Suite**: Unit and integration tests for all components
 
-###  DOCUMENTATION UPDATED
+#### Go API Gateway (`api/`)
+- **Authentication**: Signup/login/verify with bcrypt + SHA-256-hashed session tokens in HttpOnly cookies
+- **Execution Lifecycle**: Create, get, list, cancel endpoints
+- **WebSocket Streaming**: Cursor-based replay + fan-out to multiple browser tabs
+- **Persistence**: Interchangeable Postgres and in-memory stores with a strict terminal-state state machine
+- **gRPC Client**: Bridges HTTP/WebSocket clients to the Rust worker
+
+#### Web IDE (`web/`)
+- **Monaco Editor** with resizable panels (language rail, editor, output)
+- **Auth Gating**: Login/signup routes + protected `/ide`
+- **Live Output**: WebSocket-driven stdout/stderr streaming
+
+### DOCUMENTATION
 
 #### Core Documentation
-- `README.md`: Updated repository structure and component status
-- `docs/architecture.md`: High-level architecture with detailed component diagrams
-- `docs/development.md`: Build, test, and development workflow instructions
-- `docs/roadmap.md`: Detailed progress tracking showing Phases 0-5 as COMPLETED
-- `docs/execution-flow.md`: Step-by-step execution lifecycle with error handling paths
+- `README.md`: Overview, architecture, build/test/run for all tiers
+- `docs/architecture.md`: High-level architecture with component diagrams
+- `docs/development.md`: Build, test, and development workflow
+- `docs/roadmap.md`: Phase tracking (0-6 COMPLETED) + remaining work
+- `docs/execution-flow.md`: Step-by-step execution lifecycle with error handling
 
 #### Decision Records (`docs/decisions/`)
 - `0001-runtime-language.md`: Language runtime separation via trait interface
@@ -39,13 +51,7 @@
 - `0006-language-selection.md`: Rust selection for memory safety and performance
 - `0007-compilation-execution-separation.md`: Separate sandboxed compilation/execution phases
 
-###  PLANNED COMPONENTS (Future Work)
-
-#### Phase 6: Go API Server
-- Authentication and authorization
-- Job submission and status endpoints
-- WebSocket log streaming
-- Queue management integration
+### PLANNED COMPONENTS (Future Work)
 
 #### Phase 7: Job Queue System
 - Persistent job storage
@@ -57,71 +63,68 @@
 - Load balancing and horizontal scaling
 - Fault tolerance and failure detection
 
-#### Phase 9: Streaming Logs
-- Real-time output streaming from sandbox to client
+#### Phase 9: Log Persistence & Archival
 - Structured log formats (JSON, etc.)
 - Log persistence and archival
 
 #### Phase 10: Production Readiness
 - Prometheus metrics endpoint
-- Health checks and monitoring systems
+- Health checks and monitoring
 - Persistent storage for artifacts and caches
 - Execution caching for frequently used dependencies
 
-###  REPOSITORY STRUCTURE
+### REPOSITORY STRUCTURE
 
 ```
-api/            Go API server (planned)
-runtime/        Rust execution engine (IMPLEMENTED)
-sdk/            Client SDKs (planned)
-web/            Web IDE (planned)
-deployment/     Docker & Kubernetes manifests (planned)
+api/            Go API gateway (IMPLEMENTED)
+runtime/        Rust execution engine + sandbox (IMPLEMENTED)
+web/            React + TypeScript web IDE (IMPLEMENTED)
+proto/          Shared gRPC contract
+deployment/     Docker & Docker Compose manifests
 docs/           Design documents (UPDATED)
-proto/          Shared contracts
 scripts/        Development scripts
 ```
 
-###  BUILD AND TEST
+### BUILD AND TEST
 
 ```bash
-# Build the runtime worker
-cd runtime
-cargo build
+# Runtime worker
+cd runtime && cargo build && cargo test
+cd runtime && cargo fmt --check && cargo clippy -- -D warnings
 
-# Run the test suite
-cd runtime
-cargo test
+# API gateway
+cd api && go build ./... && go test ./...
 
-# Check formatting
-cd runtime
-cargo fmt --check
+# Web IDE
+cd web && npm run build && npm test
 
-# Run clippy linter
-cd runtime
-cargo clippy -- -D warnings
+# Full stack
+docker-compose up
 ```
 
-###  CURRENT CAPABILITIES
+### CURRENT CAPABILITIES
 
 The platform can currently:
-1. Accept execution requests via CLI (in Execute mode)
-2. Create isolated workspaces using Linux namespaces
-3. Apply resource limits via cgroups v2
-4. Enforce security policies via seccomp and user namespaces
-5. Prepare and execute Python scripts
-6. Compile and execute C++ programs
-7. Capture stdout, stderr, exit codes, and resource usage
-8. Properly clean up all sandbox resources after execution
-9. Handle both successful executions and various failure modes (timeouts, OOM, compilation errors, etc.)
+1. Accept execution requests via CLI, HTTP, or WebSocket
+2. Authenticate users with session cookies
+3. Create isolated workspaces using Linux namespaces
+4. Apply resource limits via cgroups v2
+5. Enforce security policies via seccomp and user namespaces
+6. Prepare and execute Python scripts
+7. Compile and execute C++ programs
+8. Capture stdout, stderr, exit codes, and resource usage
+9. Stream output live to multiple browser tabs
+10. Properly clean up all sandbox resources after execution
+11. Handle both successful executions and various failure modes (timeouts, OOM, cancellation, compilation errors)
 
-###  SECURITY FEATURES IMPLEMENTED
+### SECURITY FEATURES IMPLEMENTED
 
-- **Process Isolation**: PID namespace separates process trees
+- **Process Isolation**: PID namespace separates process trees (double-fork, PID 1 reaper)
 - **Filesystem Isolation**: Mount namespace with pivot_root prevents host filesystem access
-- **Network Isolation**: Network namespace provides isolated network stack
-- **Privilege Separation**: User namespace maps to unprivileged UID/GID on host
-- **Resource Limits**: cgroups v2 constrains memory, pids, CPU, I/O
-- **Syscall Filtering**: seccomp blocks dangerous syscalls (ptrace, mount, clone, etc.)
-- **Cleanup Guarantees**: All sandbox resources properly torn down after execution
+- **Network Isolation**: Network namespace provides an isolated network stack
+- **Privilege Separation**: User namespace maps to an unprivileged UID/GID on host
+- **Resource Limits**: cgroups v2 constrains memory, pids, CPU
+- **Syscall Filtering**: seccomp allowlist blocks dangerous syscalls
+- **Cleanup Guarantees**: cgroup `Drop` + `PR_SET_PDEATHSIG` tear down all resources after execution
 
-The platform is ready for the next phases of development, beginning with the Go API server implementation.
+The platform is ready for the next phases of development, beginning with the job queue system (Phase 7).

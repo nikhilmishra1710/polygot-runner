@@ -29,6 +29,7 @@ export function useExecution() {
 
       const jobId = await createExecution(requestPayload);
       activeJobId.current = jobId;
+      console.debug("execution:run:started", { jobId, language: language.id });
 
       wsRef.current = connectExecutionStream(
         jobId,
@@ -40,6 +41,7 @@ export function useExecution() {
             const data = msg.data;
             setStderr((prev) => prev + atob(data));
           } else if (msg.type === EventType.FINISHED) {
+            console.debug("execution:run:finished", { jobId });
             setStatus("COMPLETED");
           }
         },
@@ -62,6 +64,7 @@ export function useExecution() {
   const cancel = async () => {
     if (!activeJobId.current) return;
     try {
+      console.debug("execution:cancel", { jobId: activeJobId.current });
       await cancelExecution(activeJobId.current);
       setStatus("CANCELLED");
       if (wsRef.current) wsRef.current.close();

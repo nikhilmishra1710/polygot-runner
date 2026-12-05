@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Implementation Status
+Implemented: `LanguageRuntime` trait in `runtime/src/language/runtime.rs`; Python/C++ runtimes in `python.rs`/`cpp.rs`.
+
 ## Context
 The execution engine needs to support multiple programming languages. Each language has its own compilation and execution requirements.
 

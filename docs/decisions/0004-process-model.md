@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Implementation Status
+Implemented: double-fork in `runtime/src/runtime/fork_backend.rs`; PID 1 reaper in `init_process.rs`.
+
 ## Context
 To properly isolate user code execution, we need to isolate various system resources including PID tree, network, mounts, IPC, and UTS. The challenge is setting up these namespaces correctly while maintaining control over the sandbox initialization process.
 

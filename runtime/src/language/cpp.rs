@@ -1,3 +1,5 @@
+use tracing::debug;
+
 use std::path::PathBuf;
 
 use crate::{
@@ -26,6 +28,7 @@ impl LanguageRuntime for CppRuntime {
         request: &ExecutionRequest,
         workspace: &Workspace,
     ) -> Result<ExecutionPlan, WorkerError> {
+        debug!(compiler = ?self.compiler.path, "cpp:prepare (compile + execute)");
         Ok(ExecutionPlan {
             compile: Some(RuntimeCommand {
                 executable: self.compiler.clone(),

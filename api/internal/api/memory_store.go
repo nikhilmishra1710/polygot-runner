@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
 	"sync"
 
 	pb "runtime-platform/api/gen/execution/v1"
@@ -28,6 +29,7 @@ func (s *InMemoryStore) Create(_ context.Context, exec *Execution) error {
 	defer s.mu.Unlock()
 	s.executions[exec.ID] = exec
 	s.events[exec.ID] = make([]*pb.ExecutionEvent, 0)
+	log.Printf("store:memory:create job_id=%s user=%s state=%s", exec.ID, exec.UserID, exec.State)
 	return nil
 }
 
@@ -48,9 +50,11 @@ func (s *InMemoryStore) UpdateState(_ context.Context, id string, state JobState
 		// STRICT STATE MACHINE: Terminal states are immutable!
 		// Prevents a lagging goroutine from overwriting a fast cancellation.
 		if exec.State == StateCompleted || exec.State == StateFailed || exec.State == StateCancelled {
+			log.Printf("store:memory:update-state:blocked job_id=%s current=%s requested=%s", id, exec.State, state)
 			return nil
 		}
 
+		log.Printf("store:memory:update-state job_id=%s from=%s to=%s", id, exec.State, state)
 		exec.State = state
 		if result != nil {
 			exec.Result = result

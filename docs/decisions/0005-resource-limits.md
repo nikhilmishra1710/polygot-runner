@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Implementation Status
+Implemented: cgroups v2 in `runtime/src/cgroup/`; rlimits in `runtime/src/runtime/limits.rs`.
+
 ## Context
 To prevent denial-of-service attacks and ensure fair resource usage, we need to limit the resources that user code can consume (CPU, memory, processes, etc.).
 

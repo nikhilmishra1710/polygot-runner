@@ -13,7 +13,7 @@ pub mod pb {
 
 use pb::execution_service_server::ExecutionService;
 use pb::{ExecuteRequest, ExecutionEvent, execution_event::EventType};
-use tracing::info;
+use tracing::{debug, info, warn};
 
 use crate::model::TerminationReason as InternalTermination;
 use pb::termination_reason::Reason as ProtoReason;
@@ -50,8 +50,11 @@ impl ExecutionService for GrpcWorkerServer {
 
         // Convert Proto Request -> Internal Request
         let internal_req = map_proto_to_internal(req).map_err(Status::invalid_argument)?;
-
         let job_id = uuid::Uuid::new_v4().to_string();
+        let job_id_for_log = job_id.clone();
+
+        info!(%job_id, language = ?internal_req.language, files = internal_req.files.len(), "grpc:execute-request");
+
         let job = ExecutionJob {
             id: JobId(job_id.clone()),
             request: internal_req,
@@ -74,6 +77,7 @@ impl ExecutionService for GrpcWorkerServer {
         // CAPTURE THE HANDLE
         let monitor_handle = tokio::spawn(async move {
             monitor_tx.closed().await;
+            warn!(%job_id, "grpc:client-disconnected-cancel");
             monitor_cancel.store(true, Ordering::Relaxed);
         });
 
@@ -130,7 +134,7 @@ impl ExecutionService for GrpcWorkerServer {
         // and monitor hold senders.
         drop(grpc_tx);
 
-        info!("Returned RPC streamer");
+        debug!(%job_id_for_log, "grpc:streamer-returned");
 
         Ok(Response::new(ReceiverStream::new(grpc_rx)))
     }

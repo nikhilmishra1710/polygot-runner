@@ -2,9 +2,9 @@
 
 A polyglot code execution platform built from first principles using Linux primitives.
 
-The project aims to execute untrusted code securely across multiple programming languages while exploring the technologies that power modern online IDEs and code execution services.
+The project executes untrusted code securely across multiple programming languages while exploring the technologies that power modern online IDEs and code execution services.
 
-Unlike platforms that rely solely on Docker, the execution runtime in this project will be built directly on Linux namespaces, cgroups, seccomp, mount isolation, and process management.
+Unlike platforms that rely solely on Docker, the execution runtime is built directly on Linux namespaces, cgroups v2, seccomp, mount isolation, and process management.
 
 ---
 
@@ -12,14 +12,14 @@ Unlike platforms that rely solely on Docker, the execution runtime in this proje
 
 Build a secure, scalable execution platform capable of running code written in multiple languages inside isolated environments.
 
-Supported languages (planned):
+Supported languages:
 
-* C++
-* Rust
-* Python
-* Go
-* Java
-* JavaScript
+* Python (implemented)
+* C++ (implemented)
+* Rust (planned)
+* Go (planned)
+* Java (planned)
+* JavaScript (planned)
 
 Long-term goals include:
 
@@ -37,22 +37,19 @@ Long-term goals include:
 ## High-Level Architecture
 
 ```
-           Web IDE
-               │
-               ▼
-          Go API Server
-               │
-               ▼
-           Job Queue
-               │
-               ▼
-         Rust Worker(s)
-               │
-               ▼
- Linux Sandbox Runtime
-               │
-               ▼
-     Compile & Execute
+   React Web IDE
+        │  HTTP (REST) + WebSocket
+        ▼
+   Go API Gateway  (auth, job lifecycle, Postgres, WS fan-out)
+        │  gRPC (proto/execution.proto)
+        ▼
+   Rust Worker(s)  (workerd, owns the execution lifecycle)
+        │
+        ▼
+   Linux Sandbox Runtime  (namespaces + cgroups v2 + seccomp + pivot_root)
+        │
+        ▼
+   Compile & Execute
 ```
 
 The Rust worker owns the execution lifecycle.
@@ -64,14 +61,13 @@ The API layer never directly executes user code.
 ## Repository Structure
 
 ```
-api/            Go API server (planned)
-runtime/        Rust execution engine
-sdk/            Client SDKs
-web/            Web IDE (planned)
-deployment/     Docker & Kubernetes manifests (planned)
-docs/           Design documents
-proto/          Shared contracts
-scripts/        Development scripts
+api/            Go API gateway (HTTP + WebSocket + gRPC client)
+runtime/        Rust execution engine + sandbox worker (workerd)
+web/            React + TypeScript web IDE (Monaco editor)
+proto/          Shared gRPC contract (execution.proto)
+deployment/     Docker & Docker Compose manifests
+docs/           Design documents, ADRs, roadmap
+scripts/        Development and e2e test scripts
 ```
 
 ---
@@ -80,22 +76,25 @@ scripts/        Development scripts
 
 Current Phase:
 
-> Phase 0 — Project setup and architecture
+> Phase 6 — Go API, auth, persistence, and WebSocket streaming (implemented in code)
 
 Completed:
 
-* Repository structure
-* Rust worker crate
-* Library + CLI layout
-* CI
-* Module boundaries
+* Repository structure, Rust worker crate, library + CLI layout, CI, module boundaries
+* Execution engine, workspace management, process runner
+* Language runtimes for Python and C++
+* Linux sandbox: user/mount/PID/UTS/IPC/network namespaces, cgroups v2, seccomp, pivot_root
+* Go API gateway: signup/login/verify, execution create/get/stream/cancel, Postgres + in-memory stores
+* React web IDE: Monaco editor, language rail, live output panel, auth gating
 
 Upcoming:
 
-* Local execution engine
-* Workspace management
-* Process runner
-* Language runtime abstraction
+* Job queue with priority scheduling and persistence (Phase 7)
+* Distributed workers, registration and load balancing (Phase 8)
+* Log persistence and archival (Phase 9)
+* Production metrics, health checks, caching (Phase 10)
+
+See `docs/roadmap.md` for the full phase breakdown and remaining work.
 
 ---
 
@@ -112,14 +111,37 @@ Upcoming:
 
 ## Building
 
-Worker:
+Runtime worker (Rust):
 
 ```bash
-cd worker
+cd runtime
 cargo build
 cargo test
 cargo clippy -- -D warnings
 cargo fmt --check
+```
+
+API gateway (Go):
+
+```bash
+cd api
+go build ./...
+go test ./...
+```
+
+Web IDE (TypeScript/React):
+
+```bash
+cd web
+npm install
+npm run build
+npm test
+```
+
+Full stack (Docker):
+
+```bash
+docker-compose up
 ```
 
 ---
@@ -136,4 +158,5 @@ Architecture decisions are documented in:
 
 ```
 docs/architecture.md
+docs/decisions/
 ```

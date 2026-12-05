@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 
@@ -48,6 +49,8 @@ func (m *ExecutionManager) Start(ctx context.Context, userID string, req *pb.Exe
 	}
 	m.Store.Create(ctx, exec)
 
+	log.Printf("manager:start job_id=%s user=%s language=%s", id, userID, req.Language)
+
 	return id, execCtx
 }
 
@@ -65,6 +68,7 @@ func (m *ExecutionManager) RouteEvent(id string, event *pb.ExecutionEvent) {
 		default:
 		}
 	}
+	log.Printf("manager:route-event job_id=%s listeners=%d type=%s", id, len(m.listeners[id]), event.Type.String())
 }
 
 // Subscribe returns a personal wakeup channel for a single WebSocket
@@ -73,6 +77,7 @@ func (m *ExecutionManager) Subscribe(id string) chan struct{} {
 	defer m.mu.Unlock()
 	ch := make(chan struct{}, 1)
 	m.listeners[id] = append(m.listeners[id], ch)
+	log.Printf("manager:subscribe job_id=%s listeners=%d", id, len(m.listeners[id]))
 	return ch
 }
 
@@ -90,6 +95,7 @@ func (m *ExecutionManager) Unsubscribe(id string, ch chan struct{}) {
 			break
 		}
 	}
+	log.Printf("manager:unsubscribe job_id=%s listeners=%d", id, len(m.listeners[id]))
 }
 
 // ... Cancel() and Cleanup() remain the same, just clean up listeners instead of streams ...
@@ -104,6 +110,7 @@ func (m *ExecutionManager) Cleanup(id string) {
 		}
 		delete(m.listeners, id)
 	}
+	log.Printf("manager:cleanup job_id=%s", id)
 }
 
 // Cancel safely looks up and triggers the gRPC context cancellation for a specific job
@@ -112,6 +119,7 @@ func (m *ExecutionManager) Cancel(id string) {
 	defer m.mu.Unlock()
 
 	if cancel, exists := m.cancels[id]; exists {
+		log.Printf("manager:cancel job_id=%s", id)
 		cancel()
 	}
 }

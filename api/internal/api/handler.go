@@ -48,11 +48,13 @@ func (h *Handler) CreateExecution(w http.ResponseWriter, r *http.Request) {
 
 	var req pb.ExecuteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		log.Printf("execution:create:bad-request user=%s err=%v", user.ID, err)
 		http.Error(w, "Invalid request JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
 	jobID, execCtx := h.manager.Start(context.Background(), user.ID, &req)
+	log.Printf("execution:create:started job_id=%s user=%s language=%s files=%d", jobID, user.ID, req.Language, len(req.Files))
 
 	go func() {
 		defer func() {
@@ -67,6 +69,7 @@ func (h *Handler) CreateExecution(w http.ResponseWriter, r *http.Request) {
 			h.manager.mu.Unlock()
 
 			h.manager.Cleanup(jobID)
+			log.Printf("execution:cleanup job_id=%s", jobID)
 		}()
 
 		// The Store safely ignores this if the job was already CANCELLED
@@ -74,6 +77,7 @@ func (h *Handler) CreateExecution(w http.ResponseWriter, r *http.Request) {
 
 		stream, err := h.workerClient.Execute(execCtx, &req)
 		if err != nil {
+			log.Printf("execution:grpc-error job_id=%s err=%v", jobID, err)
 			h.manager.Store.UpdateState(context.Background(), jobID, StateFailed, nil)
 			return
 		}
@@ -82,11 +86,13 @@ func (h *Handler) CreateExecution(w http.ResponseWriter, r *http.Request) {
 			event, err := stream.Recv()
 			if err != nil {
 				// Context canceled or stream broken
+				log.Printf("execution:stream-end job_id=%s err=%v", jobID, err)
 				h.manager.Store.UpdateState(context.Background(), jobID, StateFailed, nil)
 				break
 			}
 
 			if event.Type == pb.ExecutionEvent_FINISHED {
+				log.Printf("execution:finished job_id=%s", jobID)
 				h.manager.Store.UpdateState(context.Background(), jobID, StateCompleted, event.FinalResult)
 			}
 
@@ -108,6 +114,7 @@ func (h *Handler) ListExecutions(w http.ResponseWriter, r *http.Request) {
 	}
 	exec, err := h.manager.Store.List(r.Context(), user.ID)
 	if err != nil {
+		log.Printf("execution:list:error user=%s err=%v", user.ID, err)
 		http.Error(w, "Execution not found", http.StatusNotFound)
 		return
 	}
@@ -127,6 +134,7 @@ func (h *Handler) GetExecution(w http.ResponseWriter, r *http.Request, id string
 	}
 	exec, err := h.manager.Store.Get(r.Context(), user.ID, id)
 	if err != nil {
+		log.Printf("execution:get:not-found job_id=%s user=%s err=%v", id, user.ID, err)
 		http.Error(w, "Execution not found", http.StatusNotFound)
 		return
 	}
@@ -149,15 +157,19 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request, id str
 	}
 	exec, err := h.manager.Store.Get(r.Context(), user.ID, id)
 	if err != nil || exec == nil {
+		log.Printf("execution:stream:not-found job_id=%s user=%s err=%v", id, user.ID, err)
 		http.Error(w, "Not found", http.StatusNotFound)
 		return
 	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
+		log.Printf("execution:stream:upgrade-failed job_id=%s err=%v", id, err)
 		return
 	}
 	defer conn.Close()
+
+	log.Printf("execution:stream:connected job_id=%s user=%s", id, user.ID)
 
 	// Register this specific client connection for wakeups
 	wakeup := h.manager.Subscribe(id)
@@ -176,6 +188,7 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request, id str
 		// 2. Play back any events we haven't sent to this client yet
 		for i := cursor; i < len(events); i++ {
 			if err := conn.WriteJSON(events[i]); err != nil {
+				log.Printf("execution:stream:write-error job_id=%s err=%v", id, err)
 				return // Client disconnected
 			}
 			cursor++
@@ -191,6 +204,7 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request, id str
 		<-wakeup
 	}
 
+	log.Printf("execution:stream:disconnected job_id=%s", id)
 	conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
 }
 
@@ -212,6 +226,7 @@ func (h *Handler) CancelExecution(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 
+	log.Printf("execution:cancel job_id=%s user=%s", id, user.ID)
 	h.manager.Store.UpdateState(context.Background(), id, StateCancelled, nil)
 
 	// 2. Kill the Rust gRPC process
@@ -241,6 +256,7 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		log.Printf("auth:login:bad-request err=%v", err)
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
@@ -249,12 +265,14 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	user, err := h.userStore.GetByUserName(r.Context(), userID)
 
 	if err != nil {
+		log.Printf("auth:login:user-not-found username=%s", userID)
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
 
 	err = bcrypt.CompareHashAndPassword([]byte(user.HashedPassword), []byte(req.Password))
 	if err != nil {
+		log.Printf("auth:login:invalid-password username=%s", userID)
 		http.Error(w, "invalid username or password", http.StatusUnauthorized)
 		return
 	}
@@ -262,6 +280,7 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	bytes := make([]byte, 32)
 	_, err = rand.Read(bytes)
 	if err != nil {
+		log.Printf("auth:login:token-gen-failed err=%v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
@@ -279,6 +298,7 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.sessionStore.Create(r.Context(), &session); err != nil {
+		log.Printf("auth:login:session-create-failed user=%s err=%v", user.ID, err)
 		http.Error(w, "Failed to create session", http.StatusInternalServerError)
 		return
 	}
@@ -295,6 +315,8 @@ func (h *Handler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 
 	http.SetCookie(w, &cookie)
 
+	log.Printf("auth:login:success user=%s", user.ID)
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "success"})
 }
@@ -306,6 +328,7 @@ func (h *Handler) HandleSignup(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		log.Printf("auth:signup:bad-request err=%v", err)
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
@@ -313,12 +336,14 @@ func (h *Handler) HandleSignup(w http.ResponseWriter, r *http.Request) {
 	user, _ := h.userStore.GetByUserName(r.Context(), req.UserName)
 
 	if user != nil {
+		log.Printf("auth:signup:conflict username=%s", req.UserName)
 		http.Error(w, "user already Exists", http.StatusConflict)
 		return
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
+		log.Printf("auth:signup:hash-failed err=%v", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
@@ -334,9 +359,12 @@ func (h *Handler) HandleSignup(w http.ResponseWriter, r *http.Request) {
 	err = h.userStore.Create(r.Context(), &userStruct)
 
 	if err != nil {
+		log.Printf("auth:signup:store-failed username=%s err=%v", req.UserName, err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
+
+	log.Printf("auth:signup:success user=%s", userStruct.ID)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "success"})

@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Implementation Status
+Implemented: sandbox in `runtime/src/runtime/` + `runtime/src/sandbox/` (namespaces, cgroups v2, seccomp, pivot_root).
+
 ## Context
 The platform needs to securely execute untrusted code across multiple programming languages. Traditional approaches often use Docker containers for isolation, but this adds complexity and overhead.
 

@@ -3,6 +3,9 @@
 ## Status
 Accepted
 
+## Implementation Status
+Implemented: `runtime/src/engine/execution_engine.rs` orchestrates the pipeline.
+
 ## Context
 The execution engine needs to coordinate workspace creation, language runtime selection, sandbox setup, compilation (if needed), execution, and result collection while maintaining isolation and security.
 

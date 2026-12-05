@@ -6,98 +6,96 @@ This document describes the step-by-step execution flow of user code through the
 
 ```
 ┌─────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-│   User Request  │    │   Job Queue      │    │  Worker Pool     │
-│ (via API/Web IDE)│───►│ (Redis/RabbitMQ) │───►│ (Available)      │
+│   Web IDE /     │    │   Go API         │    │   Rust Worker    │
+│   REST client   │───►│  (auth, state,   │───►│  (workerd,       │
+│                 │    │   WS fan-out)    │    │   gRPC :50051)   │
 └─────────────────┘    └──────────────────┘    └──────────────────┘
-          │                         │                        │
-          ▼                         ▼                        ▼
+           │                         │                        │
+           ▼                         ▼                        ▼
 ┌─────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-│  Execution      │    │  Worker Assigns  │    │  Worker Picks    │
-│  Request        │    │  Job to Worker   │    │  Job from Queue  │
+│  Execution      │    │  Persist job     │    │  Create job ID   │
+│  Request        │    │  (Created state) │    │  (UUID)          │
 └─────────────────┘    └──────────────────┘    └──────────────────┘
-          │                         │                        │
-          ▼                         ▼                        ▼
+           │                         │                        │
+           ▼                         ▼                        ▼
 ┌─────────────────┐    ┌──────────────────┐    ┌──────────────────┐
 │ Workspace       │    │ Language         │    │ Sandbox Setup    │
 │ Creation        │    │ Runtime Selection│    │ (Namespaces,     │
 │ (temp dir)      │    │ (Python/C++/etc) │    │  Cgroups, Seccomp)│
 └─────────────────┘    └──────────────────┘    └──────────────────┘
-          │                         │                        │
-          ▼                         ▼                        ▼
+           │                         │                        │
+           ▼                         ▼                        ▼
 ┌─────────────────┐    ┌──────────────────┐    ┌──────────────────┐
 │ Compile (if     │    │ Execute User     │    │ Result Collection│
 │ needed)         │    │ Code             │    │ (stdout, stderr, │
 │                 │    │                  │    │  exit code, etc) │
 └─────────────────┘    └──────────────────┘    └──────────────────┘
-          │                         │                        │
-          ▼                         ▼                        ▼
+           │                         │                        │
+           ▼                         ▼                        ▼
 ┌─────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-│ Cleanup &       │    │ Send Result      │    │ Update Job Status│
-│ Teardown        │    │ to API/Queue     │    │ & Notify User    │
+│ Cleanup &       │    │ Stream events    │    │ Update job state │
+│ Teardown        │    │ to API (gRPC)    │    │ & notify clients │
 └─────────────────┘    └──────────────────┘    └──────────────────┘
 ```
 
 ## Detailed Step-by-Step Process
 
 ### 1. Request Submission
-- User submits code via Web IDE or API
-- Request includes: language, source code, stdin, resource limits
-- API validates request and places it in job queue
+- User submits code via Web IDE or REST API (`POST /v1/executions`)
+- Request includes: language, source files, stdin
+- API authenticates the session cookie, then creates a job in the `Created` state
 
 ### 2. Worker Assignment
-- Available worker pulls job from queue
-- Worker receives: ExecutionRequest with language, files, limits
+- API forwards the request to the Rust worker over gRPC (`Execute` streaming RPC)
+- Worker generates a job ID and transitions the job to `Running`
 
 ### 3. Workspace Creation
-- WorkspaceManager creates isolated temporary directory
-- Unique workspace ID generated (UUID)
-- Source files written to workspace
+- WorkspaceManager creates an isolated temporary directory
+- Source files are written to the workspace
 
 ### 4. Language Runtime Selection
-- ExecutionEngine selects appropriate LanguageRuntime based on language
+- ExecutionEngine selects the appropriate LanguageRuntime based on language
 - Examples: PythonRuntime, CppRuntime
 
 ### 5. Sandbox Setup
-- LanguageRuntime prepares ExecutionPlan
+- LanguageRuntime prepares an ExecutionPlan
 - Sandbox isolation applied:
   - User namespace (privilege separation)
   - Mount namespace (filesystem isolation via pivot_root)
-  - PID namespace (process tree isolation)
+  - PID namespace (process tree isolation, double-fork)
   - Network namespace (network isolation)
-  - IPC namespace (IPC isolation)
-  - Cgroups v2 (resource limits)
-  - Seccomp (syscall filtering)
+  - IPC / UTS namespaces
+  - cgroups v2 (memory, pids, CPU limits)
+  - Seccomp (syscall allowlist)
 
 ### 6. Compilation (If Needed)
-- For compiled languages (C++, Rust, etc.)
-- Compiler runs in same sandboxed environment
-- Compilation errors captured and returned immediately
+- For compiled languages (C++), the compiler runs in the same sandboxed environment
+- Compilation errors are captured and returned immediately
 
 ### 7. Execution
-- User code executed in fully isolated sandbox
-- Stdout, stderr captured
-- Resource usage monitored (CPU, memory, pids, etc.)
+- User code executes in the fully isolated sandbox
+- Stdout, stderr captured and streamed live
+- Resource usage monitored (CPU, memory, pids)
 - Execution terminates on:
   - Normal exit
-  - Resource limit exceeded (OOM, timeout, etc.)
-  - Runtime error (segfault, exception)
+  - Resource limit exceeded (OOM, wall-time timeout, CPU limit)
+  - Seccomp violation
+  - Client cancellation
 
 ### 8. Result Collection
 - ExecutionReport generated with:
-  - Exit code/termination reason
+  - Exit code / termination reason
   - Captured stdout/stderr
   - Resource usage statistics
-  - Execution timestamp
+- Events are streamed to the API over gRPC and persisted
 
 ### 9. Cleanup
-- Sandbox torn down (namespaces removed, cgroups deleted)
+- Sandbox torn down (cgroup removed, namespaces released)
 - Workspace directory deleted
-- Worker returns to available pool
 
 ### 10. Response
-- ExecutionReport sent back via job queue
-- API retrieves result and sends to user
-- Web IDE displays output to user
+- API persists the final state and wakes all subscribed WebSocket clients
+- Web IDE replays events from its cursor and displays output
 
 ## Error Handling Paths
 
@@ -109,20 +107,22 @@ This document describes the step-by-step execution flow of user code through the
           │                         │                        │
           ▼                         ▼                        ▼
 ┌─────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-│ Return Error    │    │ Return Error     │    │ Return Error     │
-│ to User         │    │ to User          │    │ to User          │
+│ 400 to User     │    │ Return Error     │    │ Return Error     │
 └─────────────────┘    └──────────────────┘    └──────────────────┘
 ```
 
 ```
 ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-│ Execution        │    │ Resource Limit   │    │ Internal Worker  │
-│ Failure          │    │ Exceeded         │    │ Failure          │
+│ Execution        │    │ Resource Limit   │    │ Client Cancel    │
+│ Failure          │    │ Exceeded         │    │ (WS disconnect)  │
 └──────────────────┘    └──────────────────┘    └──────────────────┘
           │                         │                        │
           ▼                         ▼                        ▼
 ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-│ Return Error     │    │ Return Error     │    │ Return Error     │
-│ to User          │    │ to User          │    │ to User          │
+│ State = Failed   │    │ State = Failed   │    │ State = Cancelled│
+│ (terminal)       │    │ (terminal)       │    │ (terminal)       │
 └──────────────────┘    └──────────────────┘    └──────────────────┘
 ```
+
+The store enforces a strict terminal-state machine so a lagging worker goroutine
+cannot overwrite a `Cancelled` job with `Failed`.

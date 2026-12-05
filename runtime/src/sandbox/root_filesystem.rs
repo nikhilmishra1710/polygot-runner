@@ -5,6 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use tracing::{debug, info};
+
 const READONLY_SYSTEM_MOUNTS: &[&str] = &["/bin", "/usr", "/lib", "/lib64", "/etc"];
 
 pub struct RootFilesystem {
@@ -65,26 +67,32 @@ impl RootFilesystem {
     }
 
     pub fn setup(&self, host_workspace_path: &Path, tmpfs_size_bytes: u64) -> io::Result<()> {
+        info!(root = ?self.root, "rootfs:setup");
         // 1. Create directory structure inside the staging root
         self.prepare()?;
 
         // 2. Bind host system directories (/bin, /usr, /lib, /lib64, /etc) as READ-ONLY
         self.bind_system()?;
+        debug!("rootfs:system-binds-done");
 
         // 3. Mount ephemeral memory-backed tmpfs on /tmp
         self.bind_tmpfs(tmpfs_size_bytes)?;
+        debug!(size_bytes = tmpfs_size_bytes, "rootfs:tmpfs-mounted");
 
         // 4. Bind the host workspace directory as WRITABLE
         self.bind_workspace(host_workspace_path)?;
+        debug!(path = ?host_workspace_path, "rootfs:workspace-bound");
 
         Ok(())
     }
 
     /// Configures the pivot_root and populates /proc and minimal /dev inside the container.
     pub fn enter(&self) -> io::Result<()> {
+        info!("rootfs:pivot_root-enter");
         // Required before pivot_root()
         self.make_mountpoint()?;
         self.pivot_root()?;
+        debug!("rootfs:pivot_root-done");
 
         match self.mount_proc() {
             Ok(()) => {}
@@ -99,6 +107,7 @@ impl RootFilesystem {
         self.mount_dev()?;
 
         self.detach_old_root()?;
+        debug!("rootfs:old-root-detached");
         Ok(())
     }
 

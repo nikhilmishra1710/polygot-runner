@@ -1,3 +1,5 @@
+use tracing::debug;
+
 use crate::{
     model::Language,
     toolchain::{Tool, ToolchainRegistry},
@@ -31,6 +33,7 @@ impl RuntimeRegistry {
     }
 
     pub fn get(&self, language: Language) -> &dyn LanguageRuntime {
+        debug!(?language, "runtime:select");
         match language {
             Language::Python => &self.python,
             Language::Cpp => &self.cpp,

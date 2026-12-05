@@ -4,7 +4,7 @@ use std::sync::{
     mpsc::SyncSender,
 };
 
-use tracing::{error, info};
+use tracing::{debug, info, warn};
 
 use crate::{
     error::WorkerError,
@@ -36,20 +36,25 @@ impl ExecutionEngine {
     }
 
     pub fn execute(&self, request: &ExecutionRequest) -> Result<ExecutionReport, WorkerError> {
+        info!(language = ?request.language, files = request.files.len(), "execution:start");
         let workspace = self.workspace_manager.create(request)?;
+        debug!(path = ?workspace.path(), "workspace:ready");
 
         let runtime = self.runtime_registry.get(request.language);
+        debug!(language = ?request.language, "runtime:selected");
 
-        let plan = runtime.prepare(request, &workspace).unwrap();
+        let plan = runtime.prepare(request, &workspace)?;
 
         if let Some(complie) = plan.compile {
+            info!("compilation:start");
             let result = self.process_runner.run(complie)?;
             if !result.termination.is_success() {
-                error!("Some error occured");
+                warn!(reason = ?result.termination, "compilation:failed");
                 return Ok(result);
             }
-            info!("compilation completed!!");
+            info!("compilation:completed");
         }
+        info!("execution:run");
         let result = self.process_runner.run(plan.execute)?;
 
         Ok(result)
@@ -61,28 +66,33 @@ impl ExecutionEngine {
         events: SyncSender<ExecutionEvent>,
         cancel_flag: Arc<AtomicBool>,
     ) -> Result<ExecutionReport, WorkerError> {
+        info!(language = ?request.language, files = request.files.len(), "execution:start (streaming)");
         let workspace = self.workspace_manager.create(request)?;
+        debug!(path = ?workspace.path(), "workspace:ready");
 
         let runtime = self.runtime_registry.get(request.language);
+        debug!(language = ?request.language, "runtime:selected");
 
-        let plan = runtime.prepare(request, &workspace).unwrap();
+        let plan = runtime.prepare(request, &workspace)?;
 
         if let Some(complie) = plan.compile {
+            info!("compilation:start");
             let result = self.process_runner.run_with_events(
                 complie,
                 events.clone(),
                 Arc::clone(&cancel_flag),
             )?;
             if !result.termination.is_success() {
-                error!("Some error occured");
+                warn!(reason = ?result.termination, "compilation:failed");
                 return Ok(result);
             }
-            info!("compilation completed!!");
+            info!("compilation:completed");
         }
+        info!("execution:run");
         let result = self
             .process_runner
             .run_with_events(plan.execute, events, cancel_flag)?;
-        info!("Run completed!!");
+        info!("execution:completed");
         Ok(result)
     }
 }

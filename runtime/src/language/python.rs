@@ -1,3 +1,5 @@
+use tracing::debug;
+
 use crate::{
     error::WorkerError,
     model::{ExecutionPlan, ExecutionRequest},
@@ -24,6 +26,7 @@ impl LanguageRuntime for PythonRuntime {
         request: &ExecutionRequest,
         workspace: &Workspace,
     ) -> Result<ExecutionPlan, WorkerError> {
+        debug!(executable = ?self.python.path, "python:prepare");
         Ok(ExecutionPlan {
             compile: None,
             execute: RuntimeCommand {

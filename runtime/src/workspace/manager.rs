@@ -1,5 +1,7 @@
 use std::{fs, io};
 
+use tracing::{debug, info};
+
 use crate::model::ExecutionRequest;
 
 use super::Workspace;
@@ -19,9 +21,11 @@ impl WorkspaceManager {
 
     pub fn create(&self, request: &ExecutionRequest) -> io::Result<Workspace> {
         let workspace = Workspace::new()?;
+        info!(path = ?workspace.path(), files = request.files.len(), "workspace:created");
 
         for file in &request.files {
             let path = workspace.path().join(&file.path);
+            debug!(path = ?path, "workspace:write");
 
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
