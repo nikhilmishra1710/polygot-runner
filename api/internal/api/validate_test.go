@@ -1,0 +1,96 @@
+package api
+
+import (
+	"strings"
+	"testing"
+
+	pb "runtime-platform/api/gen/execution/v1"
+)
+
+var testLimitPolicy = LimitPolicy{
+	WallTimeMinMs:  100,
+	WallTimeMaxMs:  60_000,
+	CPUMinMs:       100,
+	CPUMaxMs:       60_000,
+	MemoryMinBytes: 16 << 20,
+	MemoryMaxBytes: 512 << 20,
+	PidsMin:        1,
+	PidsMax:        512,
+	FileSizeMax:    100 << 20,
+	OpenFilesMin:   16,
+	OpenFilesMax:   1024,
+}
+
+func u64ptr(v uint64) *uint64 { return &v }
+func u32ptr(v uint32) *uint32 { return &v }
+
+func baseRequest() *pb.ExecuteRequest {
+	return &pb.ExecuteRequest{
+		Language: "python",
+		Files:    []*pb.SourceFile{{Path: "main.py", Contents: []byte("print(1)")}},
+	}
+}
+
+func TestValidateLimitsNilIsValid(t *testing.T) {
+	req := baseRequest()
+	if err := ValidateExecutionRequestWithPolicy(req, testLimitPolicy); err != nil {
+		t.Fatalf("nil limits should be valid: %v", err)
+	}
+}
+
+func TestValidateLimitsValid(t *testing.T) {
+	req := baseRequest()
+	req.Limits = &pb.ResourceLimits{
+		WallTimeMs:         u64ptr(5_000),
+		CpuLimitMs:         u64ptr(2_000),
+		MemoryLimitBytes:   u64ptr(128 << 20),
+		PidsLimit:          u32ptr(64),
+		FileSizeLimitBytes: u64ptr(10 << 20),
+		MaxOpenFiles:       u64ptr(256),
+	}
+	if err := ValidateExecutionRequestWithPolicy(req, testLimitPolicy); err != nil {
+		t.Fatalf("valid limits rejected: %v", err)
+	}
+}
+
+func TestValidateLimitsOutOfRange(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(*pb.ResourceLimits)
+		want string
+	}{
+		{"wall too low", func(l *pb.ResourceLimits) { l.WallTimeMs = u64ptr(1) }, "wall_time_ms"},
+		{"wall too high", func(l *pb.ResourceLimits) { l.WallTimeMs = u64ptr(60_001) }, "wall_time_ms"},
+		{"cpu too high", func(l *pb.ResourceLimits) { l.CpuLimitMs = u64ptr(60_001) }, "cpu_limit_ms"},
+		{"memory too small", func(l *pb.ResourceLimits) { l.MemoryLimitBytes = u64ptr(1024) }, "memory_limit_bytes"},
+		{"memory too large", func(l *pb.ResourceLimits) { l.MemoryLimitBytes = u64ptr(513 << 20) }, "memory_limit_bytes"},
+		{"pids zero", func(l *pb.ResourceLimits) { l.PidsLimit = u32ptr(0) }, "pids_limit"},
+		{"pids too large", func(l *pb.ResourceLimits) { l.PidsLimit = u32ptr(513) }, "pids_limit"},
+		{"file size zero", func(l *pb.ResourceLimits) { l.FileSizeLimitBytes = u64ptr(0) }, "file_size_limit_bytes"},
+		{"file size too large", func(l *pb.ResourceLimits) { l.FileSizeLimitBytes = u64ptr(101 << 20) }, "file_size_limit_bytes"},
+		{"open files too low", func(l *pb.ResourceLimits) { l.MaxOpenFiles = u64ptr(1) }, "max_open_files"},
+		{"open files too high", func(l *pb.ResourceLimits) { l.MaxOpenFiles = u64ptr(1025) }, "max_open_files"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := baseRequest()
+			req.Limits = &pb.ResourceLimits{}
+			tc.set(req.Limits)
+			err := ValidateExecutionRequestWithPolicy(req, testLimitPolicy)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected error containing %q, got %q", tc.want, err.Error())
+			}
+		})
+	}
+}
+
+func TestDefaultLimitPolicyEnvOverride(t *testing.T) {
+	t.Setenv("LIMITS_MAX_MEMORY_BYTES", "1073741824")
+	policy := DefaultLimitPolicy()
+	if policy.MemoryMaxBytes != 1<<30 {
+		t.Fatalf("MemoryMaxBytes = %d, want %d", policy.MemoryMaxBytes, uint64(1<<30))
+	}
+}

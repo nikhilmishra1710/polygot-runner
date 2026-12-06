@@ -166,11 +166,12 @@ Production readiness.
 * Persistent storage
 * Execution caching
 
-**Status: PLANNED**
-- Prometheus metrics endpoint
-- Health checks and monitoring
-- Persistent storage for artifacts
-- Caching of frequently used dependencies/compiler installations
+**Status: IN PROGRESS**
+- Prometheus metrics endpoint (planned)
+- Health checks and monitoring (API `/healthz` + `/readyz`; worker `grpc.health.v1` — done)
+- Graceful shutdown for API and worker (done)
+- Persistent storage for artifacts (planned)
+- Caching of frequently used dependencies/compiler installations (planned)
 
 ---
 
@@ -180,32 +181,30 @@ Beyond the phase plan above, the following gaps and improvements were identified
 during a full code review. They are roughly ordered by impact.
 
 ### Correctness / Security Gaps
-- **Per-request resource limits are ignored.** `runtime/src/worker/grpc_server.rs`
-  hardcodes `ResourceLimits::default()` when mapping the proto request, so client
-  supplied limits never reach the sandbox. Plumb `limits` through
-  `proto/execution.proto` and map them in `map_proto_to_internal`.
-- **CORS origin is hardcoded** to `http://localhost:5173` in
-  `api/cmd/server/main.go`. Make it configurable via env for non-local deploys.
-- **Session cookie is not `Secure`.** `Secure: false` in `handler.go` allows the
-  cookie over plain HTTP. Gate on `TLS`/env.
 - **`unwrap()` / `panic!` on hot paths.** `execution_engine.rs` and `main.rs`
   call `.unwrap()` on `runtime.prepare(...)` and file reads; a malformed request
   can panic the worker. Propagate `WorkerError` instead.
 - **No per-user rate limiting / quotas.** A single user can monopolize workers.
 
 ### Robustness / Operations
-- **No health/readiness endpoint** (e.g. `/healthz`, `/readyz`) for the API or worker.
-- **No graceful shutdown** for the Go API or `workerd` (drain in-flight jobs).
-- **Worker has no concurrency limit** — every gRPC call spawns a blocking task
-  with no bound on simultaneous sandboxes.
-- **Postgres pool is never closed** and has no max-connection tuning.
+- **Structured (JSON) log output** for production ingestion (currently plain text; deferred).
+- **Worker listen address is fixed** (`0.0.0.0:50051`) — make it env-configurable.
+- **Tmpfs size is fixed** (64 MB) — make it per-request/global.
 
 ### Language / Feature Expansion
 - Add Rust, Go, Java, JavaScript runtimes behind the existing `LanguageRuntime` trait.
 - **stdin is collected but not forwarded** to the child process in all paths — verify.
-- **Structured (JSON) log output** for production ingestion (currently plain text).
 
 ### Developer Experience
 - **SDK** (Python/JS) for the REST/WebSocket API (currently only the web client).
 - **Execution caching** for repeated dependency installs / compiled artifacts.
 - **Prometheus metrics** and tracing (OpenTelemetry) across API → worker.
+
+### Completed (previously listed here)
+- **Per-request resource limits** — plumbed proto → API validation → worker mapping/clamp → web Limits popover.
+- **CORS origin** — now `CORS_ORIGIN`.
+- **Session cookie `Secure`** — now `COOKIE_SECURE`.
+- **Worker concurrency limit** — now `WORKER_MAX_CONCURRENT` (semaphore).
+- **Health/readiness endpoints** — API `/healthz`, `/readyz`; worker `grpc.health.v1`.
+- **Graceful shutdown** — API and worker drain on `SIGINT`/`SIGTERM`.
+- **Postgres pool** — tunable via `DB_*` envs and closed on shutdown.

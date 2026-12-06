@@ -10,12 +10,28 @@ Complete list of configurable knobs across all components.
 
 | Variable | Default | Required | Description |
 |----------|---------|----------|-------------|
-| `WORKER_ADDR` | `worker:50051` | No | gRPC address of Rust worker (`workerd`) |
+| `WORKER_ADDR` | `127.0.0.1:50051` | No | gRPC address of Rust worker (`workerd`). Compose sets `worker:50051` |
 | `API_ADDR` | `0.0.0.0:8080` | No | HTTP listen address for REST + WebSocket |
 | `DATABASE_URL` | *(unset)* | No | Postgres DSN (e.g., `postgres://user:pass@host:5432/db?sslmode=disable`). Unset → in-memory store |
 | `CORS_ORIGIN` | `http://localhost:5173` | No | CORS `Access-Control-Allow-Origin` for web |
 | `COOKIE_SECURE` | `false` | No | Set `true` behind HTTPS (required for production) |
 | `COOKIE_MAX_AGE` | `86400` | No | Session cookie TTL in seconds (default 24h) |
+| `DB_MAX_CONNS` | `10` | No | Maximum Postgres pool connections |
+| `DB_MIN_CONNS` | `0` | No | Minimum idle Postgres pool connections |
+| `DB_MAX_CONN_LIFETIME` | `1h` | No | Max age of a pooled connection (Go duration) |
+| `DB_MAX_CONN_IDLE_TIME` | `30m` | No | Max idle time before a connection is closed |
+| `DB_HEALTH_CHECK_PERIOD` | `1m` | No | Pool background health-check interval |
+| `SHUTDOWN_TIMEOUT` | `10s` | No | Grace period to drain HTTP requests on shutdown |
+| `LIMITS_MAX_WALL_TIME_MS` | `60000` | No | Ceiling for per-request wall-time limit |
+| `LIMITS_MAX_CPU_MS` | `60000` | No | Ceiling for per-request CPU-time limit |
+| `LIMITS_MAX_MEMORY_BYTES` | `536870912` (512 MiB) | No | Ceiling for per-request memory limit |
+| `LIMITS_MAX_PIDS` | `512` | No | Ceiling for per-request process limit |
+| `LIMITS_MAX_FILE_SIZE_BYTES` | `104857600` (100 MiB) | No | Ceiling for per-request file-size limit |
+| `LIMITS_MAX_OPEN_FILES` | `1024` | No | Ceiling for per-request open-file limit |
+
+Duration values use Go duration strings (e.g. `30s`, `5m`, `1h`). Limit ceilings must
+be at least the corresponding minimum enforced by validation (see
+[Per-Request Resource Limits](#per-request-resource-limits)).
 
 ### Web IDE (`web/` — build-time via `VITE_*`)
 
@@ -27,7 +43,13 @@ Complete list of configurable knobs across all components.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RUST_LOG` | `info` | Tracing log filter (e.g., `debug`, `runtime_worker=trace`) |
+| `WORKER_MAX_CONCURRENT` | number of CPUs | Max concurrent sandbox executions (semaphore) |
+
+Notes:
+- The worker listens on `0.0.0.0:50051` (fixed; not yet configurable).
+- Logging is plain-text `INFO` to **stderr**; `RUST_LOG`/`EnvFilter` is **not** wired up yet.
+- The worker serves the standard `grpc.health.v1` health service for
+  `execution.v1.ExecutionService` and drains on `SIGINT`/`SIGTERM`.
 
 ### PostgreSQL (`docker-compose.yml`)
 
@@ -36,16 +58,16 @@ Complete list of configurable knobs across all components.
 | `POSTGRES_USER` | `ide_user` | Database user |
 | `POSTGRES_PASSWORD` | *(required)* | Database password — **no default** |
 | `POSTGRES_DB` | `ide_runtime` | Database name |
-| `POSTGRES_PORT` | `5432` | Host port mapping |
 
-### Port Mappings (all optional)
+### Port Mappings
 
 | Variable | Default | Service |
 |----------|---------|---------|
-| `POSTGRES_PORT` | `5432` | postgres |
-| `WORKER_PORT` | `50051` | worker gRPC |
-| `API_PORT` | `8080` | API HTTP |
-| `WEB_PORT` | `5173` | Web dev server |
+| `API_PORT` | `8080` | API HTTP (host → container 8080) |
+| `WEB_PORT` | `5173` | Web dev server (host → container 5173) |
+
+Postgres and the worker are only reachable on the internal `backend` network; they
+are not published to the host by Compose.
 
 ---
 
@@ -65,27 +87,52 @@ Complete list of configurable knobs across all components.
 
 ---
 
-## Hardcoded Values (Remaining)
+## Health & Readiness
 
-| Location | Value | Should Be Configurable |
-|----------|-------|------------------------|
-| `runtime/src/runtime/child_bootstrap.rs:70` | Tmpfs size `64 * 1024 * 1024` (64 MB) | Yes — per-request or global |
-| `runtime/src/model/resource_limits.rs:15-25` | Default limits: 10s wall/CPU, 256MB, 64 pids | **Per-request limits via proto not plumbed** |
-| `runtime/src/worker/grpc_server.rs:160` | `ResourceLimits::default()` hardcoded | **Per-request limits via proto not plumbed** |
-| `runtime/src/bin/workerd.rs:22` | Worker listen `0.0.0.0:50051` fixed | Yes — env var |
+| Endpoint | Purpose | Behavior |
+|----------|---------|----------|
+| `GET /healthz` | Liveness | Always `200` while the process serves HTTP |
+| `GET /readyz` | Readiness | `200` when the worker answers gRPC health **and** (if Postgres) the pool pings; otherwise `503` with JSON errors |
+
+The Compose `api` service exposes a healthcheck against `/healthz`, and `web`
+waits for the API to become healthy before starting.
 
 ---
 
-## Per-Request Resource Limits (Known Gap)
+## Graceful Shutdown
 
-The gRPC proto **already has** a `ResourceLimits` message but it's **not plumbed** through:
+- **API:** on `SIGINT`/`SIGTERM`, stops accepting requests, drains within
+  `SHUTDOWN_TIMEOUT`, cancels in-flight executions, then closes the gRPC
+  connection and Postgres pool.
+- **Worker:** uses `serve_with_shutdown`; on `SIGINT`/`SIGTERM` it stops accepting
+  new RPCs and drains in-flight executions.
 
-1. `proto/execution.proto` — add `ResourceLimits limits = 4;` to `ExecuteRequest`
-2. `runtime/src/worker/grpc_server.rs:160` — map `req.limits` instead of `ResourceLimits::default()`
-3. `runtime/src/model/resource_limits.rs` — ensure `From<Proto>` impl exists
-4. Regenerate: `./scripts/gen-proto.sh`
+---
 
-Until this is done, **all executions use the same hardcoded defaults**.
+## Per-Request Resource Limits
+
+Implemented end-to-end (proto → API validation → worker enforcement → web UI).
+
+`ExecuteRequest.limits` is an optional `ResourceLimits` message. Every field is
+`optional`, so an unset field falls back to the worker default.
+
+| Field | Unit | Worker default | API min | API max (env) | Worker hard clamp |
+|-------|------|----------------|---------|---------------|-------------------|
+| `wall_time_ms` | ms | `5000` | `100` | `LIMITS_MAX_WALL_TIME_MS` (`60000`) | `100`–`300000` |
+| `cpu_limit_ms` | ms | `5000` | `100` | `LIMITS_MAX_CPU_MS` (`60000`) | `100`–`300000` |
+| `memory_limit_bytes` | bytes | `100663296` (96 MiB) | `16 MiB` | `LIMITS_MAX_MEMORY_BYTES` (512 MiB) | 16 MiB–2 GiB |
+| `pids_limit` | count | `32` | `1` | `LIMITS_MAX_PIDS` (`512`) | `1`–`1024` |
+| `file_size_limit_bytes` | bytes | `10 MiB` | `>0` | `LIMITS_MAX_FILE_SIZE_BYTES` (100 MiB) | 1 KiB–256 MiB |
+| `max_open_files` | count | `64` | `16` | `LIMITS_MAX_OPEN_FILES` (`1024`) | `16`–`4096` |
+
+Behavior:
+- The API rejects out-of-range values with `400 Bad Request`.
+- The worker **clamps** every value after mapping, so direct gRPC callers cannot
+  request unbounded resources.
+- In the web IDE, open **Limits** in the header to set per-run values. Defaults
+  are pre-filled; clear a field to use the server default.
+
+Regenerate bindings after editing the proto: `./scripts/gen-proto.sh`.
 
 ---
 
@@ -107,18 +154,11 @@ Rebuild worker: `cd runtime && cargo build --bin workerd`
 
 ---
 
-## Tracing / Log Level
+## Logging
 
-**Worker:** controlled by `RUST_LOG` env var (tracing-subscriber `EnvFilter`)
-
-```bash
-# Examples
-RUST_LOG=info                           # default
-RUST_LOG=debug                          # verbose
-RUST_LOG=runtime_worker=trace,tokio=info  # module-specific
-```
-
-**API:** uses stdlib `log` — no level filtering (all `log.Printf` emitted).
+- **Worker:** plain-text `INFO` to stderr (no `RUST_LOG` filtering yet).
+- **API:** stdlib `log` to stderr (all `log.Printf` emitted).
+- **Structured JSON logging:** not implemented yet (deferred).
 
 ---
 
@@ -144,19 +184,21 @@ DATABASE_URL=postgres://user:strong_random_password_here@db:5432/ide_runtime?ssl
 CORS_ORIGIN=https://yourdomain.com
 COOKIE_SECURE=true
 COOKIE_MAX_AGE=3600  # 1 hour
-RUST_LOG=info
+DB_MAX_CONNS=20
+SHUTDOWN_TIMEOUT=30s
+LIMITS_MAX_MEMORY_BYTES=536870912
 ```
 
 And use Docker secrets or external secret manager instead of `.env` file.
 
 ---
 
-## Summary: What to Externalize Next
+## Remaining Hardcoded Values
 
-Priority order:
-1. **Per-request resource limits** (proto → worker) — core feature
-2. **Tmpfs size** (worker) — workload-dependent
-3. **Worker listen address** — currently fixed
-4. **Session TTL** — now configurable via `COOKIE_MAX_AGE` ✓
-5. **CORS origin** — now configurable via `CORS_ORIGIN` ✓
-6. **Cookie `Secure` flag** — now configurable via `COOKIE_SECURE` ✓
+| Location | Value | Notes |
+|----------|-------|-------|
+| `runtime/src/runtime/child_bootstrap.rs` | Tmpfs size `64 * 1024 * 1024` (64 MB) | Could be per-request/global |
+| `runtime/src/bin/workerd.rs` | Listen `0.0.0.0:50051` | Fixed; not yet env-configurable |
+
+Per-request limits, CORS origin, cookie `Secure`, worker concurrency, and session
+TTL are now configurable (see above).

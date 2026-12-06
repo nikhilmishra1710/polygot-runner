@@ -58,9 +58,11 @@ export interface ExecutionRequest {
     contents: string;
   }>;
   limits?: {
+    wall_time_ms?: number;
     cpu_limit_ms?: number;
     memory_limit_bytes?: number;
     pids_limit?: number;
     file_size_limit_bytes?: number;
+    max_open_files?: number;
   };
 }

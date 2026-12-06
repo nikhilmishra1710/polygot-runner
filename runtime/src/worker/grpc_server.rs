@@ -177,8 +177,35 @@ fn map_proto_to_internal(req: ExecuteRequest) -> Result<ExecutionRequest, String
         language,
         files,
         stdin: req.stdin,
-        limits: ResourceLimits::default(), // Or map from proto if added later
+        limits: map_limits(req.limits),
     })
+}
+
+/// Maps optional proto limits onto the internal defaults, then clamps to the
+/// server-side safe range. Unset fields keep their defaults.
+fn map_limits(proto: Option<pb::ResourceLimits>) -> ResourceLimits {
+    let mut limits = ResourceLimits::default();
+    if let Some(l) = proto {
+        if let Some(v) = l.wall_time_ms {
+            limits.wall_time = Duration::from_millis(v);
+        }
+        if let Some(v) = l.cpu_limit_ms {
+            limits.cpu_time = Duration::from_millis(v);
+        }
+        if let Some(v) = l.memory_limit_bytes {
+            limits.memory_bytes = v;
+        }
+        if let Some(v) = l.pids_limit {
+            limits.pids_max = v;
+        }
+        if let Some(v) = l.file_size_limit_bytes {
+            limits.max_file_size = v;
+        }
+        if let Some(v) = l.max_open_files {
+            limits.max_open_files = v;
+        }
+    }
+    limits.clamped()
 }
 
 // Helper to convert std::time::Duration to prost-types Duration
@@ -217,5 +244,75 @@ fn map_job_result_to_proto(result: crate::job::JobResult) -> pb::JobResult {
                 peak_pids: result.report.metrics.peak_pids,
             }),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn map_limits_defaults_when_unset() {
+        let limits = map_limits(None);
+        assert_eq!(limits.wall_time, Duration::from_secs(5));
+        assert_eq!(limits.cpu_time, Duration::from_secs(5));
+        assert_eq!(limits.memory_bytes, 96 * 1024 * 1024);
+        assert_eq!(limits.pids_max, 32);
+        assert_eq!(limits.max_file_size, 10 * 1024 * 1024);
+        assert_eq!(limits.max_open_files, 64);
+    }
+
+    #[test]
+    fn map_limits_maps_provided_values() {
+        let limits = map_limits(Some(pb::ResourceLimits {
+            wall_time_ms: Some(5_000),
+            cpu_limit_ms: Some(2_000),
+            memory_limit_bytes: Some(128 * 1024 * 1024),
+            pids_limit: Some(32),
+            file_size_limit_bytes: Some(4 * 1024 * 1024),
+            max_open_files: Some(256),
+        }));
+        assert_eq!(limits.wall_time, Duration::from_millis(5_000));
+        assert_eq!(limits.cpu_time, Duration::from_millis(2_000));
+        assert_eq!(limits.memory_bytes, 128 * 1024 * 1024);
+        assert_eq!(limits.pids_max, 32);
+        assert_eq!(limits.max_file_size, 4 * 1024 * 1024);
+        assert_eq!(limits.max_open_files, 256);
+    }
+
+    #[test]
+    fn map_limits_clamps_out_of_range_values() {
+        let limits = map_limits(Some(pb::ResourceLimits {
+            wall_time_ms: Some(0),
+            cpu_limit_ms: Some(u64::MAX),
+            memory_limit_bytes: Some(u64::MAX),
+            pids_limit: Some(0),
+            file_size_limit_bytes: Some(0),
+            max_open_files: Some(0),
+        }));
+        assert_eq!(limits.wall_time, Duration::from_millis(100));
+        assert_eq!(limits.cpu_time, Duration::from_secs(300));
+        assert_eq!(limits.memory_bytes, 2 * 1024 * 1024 * 1024);
+        assert_eq!(limits.pids_max, 1);
+        assert_eq!(limits.max_file_size, 1024);
+        assert_eq!(limits.max_open_files, 16);
+    }
+
+    #[test]
+    fn map_proto_to_internal_carries_limits() {
+        let req = ExecuteRequest {
+            language: "python".to_string(),
+            files: vec![pb::SourceFile {
+                path: "main.py".to_string(),
+                contents: b"print(1)".to_vec(),
+            }],
+            stdin: Vec::new(),
+            limits: Some(pb::ResourceLimits {
+                wall_time_ms: Some(1_500),
+                ..Default::default()
+            }),
+        };
+        let internal = map_proto_to_internal(req).expect("valid request");
+        assert_eq!(internal.limits.wall_time, Duration::from_millis(1_500));
     }
 }

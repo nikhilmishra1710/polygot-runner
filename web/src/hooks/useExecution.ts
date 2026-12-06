@@ -6,7 +6,9 @@ import {
   connectExecutionStream,
 } from "../api/execution";
 import { type ExecutionState, EventType } from "../types/execution";
+import type { ExecutionRequest } from "../types/execution";
 import { type Language } from "../types/language";
+import type { RunLimits } from "../types/limits";
 
 export function useExecution() {
   const [stdout, setStdout] = useState("");
@@ -16,16 +18,36 @@ export function useExecution() {
   const activeJobId = useRef<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
-  const run = async (code: string, language: Language) => {
+  const run = async (code: string, language: Language, limits?: RunLimits) => {
     setStdout("");
     setStderr("");
     setStatus("RUNNING");
 
     try {
-      const requestPayload = {
+      const requestPayload: ExecutionRequest = {
         language: language.id,
         files: [{ path: language.fileName, contents: btoa(code) }],
       };
+
+      const wireLimits: NonNullable<ExecutionRequest["limits"]> = {};
+      if (limits?.wallTimeSec != null) {
+        wireLimits.wall_time_ms = Math.round(limits.wallTimeSec * 1000);
+      }
+      if (limits?.cpuTimeSec != null) {
+        wireLimits.cpu_limit_ms = Math.round(limits.cpuTimeSec * 1000);
+      }
+      if (limits?.memoryMb != null) {
+        wireLimits.memory_limit_bytes = Math.round(limits.memoryMb * 1024 * 1024);
+      }
+      if (limits?.pidsLimit != null) {
+        wireLimits.pids_limit = limits.pidsLimit;
+      }
+      if (limits?.fileSizeMb != null) {
+        wireLimits.file_size_limit_bytes = Math.round(limits.fileSizeMb * 1024 * 1024);
+      }
+      if (Object.keys(wireLimits).length > 0) {
+        requestPayload.limits = wireLimits;
+      }
 
       const jobId = await createExecution(requestPayload);
       activeJobId.current = jobId;

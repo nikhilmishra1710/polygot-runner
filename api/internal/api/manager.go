@@ -113,6 +113,18 @@ func (m *ExecutionManager) Cleanup(id string) {
 	log.Printf("manager:cleanup job_id=%s", id)
 }
 
+// CancelAll triggers cancellation for every in-flight execution.
+// Used during graceful shutdown so sandboxes are torn down before exit.
+func (m *ExecutionManager) CancelAll() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for id, cancel := range m.cancels {
+		log.Printf("manager:cancel-all job_id=%s", id)
+		cancel()
+	}
+}
+
 // Cancel safely looks up and triggers the gRPC context cancellation for a specific job
 func (m *ExecutionManager) Cancel(id string) {
 	m.mu.Lock()

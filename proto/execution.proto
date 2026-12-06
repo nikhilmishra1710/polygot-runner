@@ -14,6 +14,19 @@ message ExecuteRequest {
   string language = 1;
   repeated SourceFile files = 2;
   bytes stdin = 3;
+  ResourceLimits limits = 4;
+}
+
+// Per-request resource limits. Optional fields use proto3 presence so that
+// "unset" falls back to the worker's defaults. Values are validated and
+// clamped by the API and worker respectively.
+message ResourceLimits {
+  optional uint64 wall_time_ms = 1;
+  optional uint64 cpu_limit_ms = 2;
+  optional uint64 memory_limit_bytes = 3;
+  optional uint32 pids_limit = 4;
+  optional uint64 file_size_limit_bytes = 5;
+  optional uint64 max_open_files = 6;
 }
 
 message SourceFile {

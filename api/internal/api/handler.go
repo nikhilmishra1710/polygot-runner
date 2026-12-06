@@ -68,6 +68,11 @@ func (h *Handler) CreateExecution(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	if err := ValidateExecutionRequest(&req); err != nil {
+		log.Printf("execution:create:invalid user=%s err=%v", user.ID, err)
+		http.Error(w, "Invalid request: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 
 	jobID, execCtx := h.manager.Start(context.Background(), user.ID, &req)
 	log.Printf("execution:create:started job_id=%s user=%s language=%s files=%d", jobID, user.ID, req.Language, len(req.Files))

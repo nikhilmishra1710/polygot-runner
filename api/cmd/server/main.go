@@ -5,7 +5,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
@@ -31,6 +35,24 @@ func runDBMigration(migrationURL string, dbSource string) {
 	log.Println("Database migrated successfully")
 }
 
+func envInt(name string, def int) int {
+	if v := os.Getenv(name); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil {
+			return parsed
+		}
+	}
+	return def
+}
+
+func envDuration(name string, def time.Duration) time.Duration {
+	if v := os.Getenv(name); v != "" {
+		if parsed, err := time.ParseDuration(v); err == nil {
+			return parsed
+		}
+	}
+	return def
+}
+
 func main() {
 	workerAddr := os.Getenv("WORKER_ADDR")
 	if workerAddr == "" {
@@ -44,7 +66,7 @@ func main() {
 
 	log.Printf("Connecting to worker at %s...", workerAddr)
 
-	conn, err := grpc.Dial(workerAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(workerAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		log.Fatalf("Failed to connect to worker: %v", err)
 	}
@@ -54,17 +76,27 @@ func main() {
 	var store api.ExecutionStore
 	var userStore api.UserStore
 	var sessionStore api.SessionStore
+	var pool *pgxpool.Pool
 
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL != "" {
 		log.Println("Connecting to PostgreSQL...")
 		runDBMigration("file://migrations", dbURL)
 
-		pool, err := pgxpool.New(context.Background(), dbURL)
+		poolCfg, err := pgxpool.ParseConfig(dbURL)
+		if err != nil {
+			log.Fatalf("Invalid DATABASE_URL: %v", err)
+		}
+		poolCfg.MaxConns = int32(envInt("DB_MAX_CONNS", 10))
+		poolCfg.MinConns = int32(envInt("DB_MIN_CONNS", 0))
+		poolCfg.MaxConnLifetime = envDuration("DB_MAX_CONN_LIFETIME", time.Hour)
+		poolCfg.MaxConnIdleTime = envDuration("DB_MAX_CONN_IDLE_TIME", 30*time.Minute)
+		poolCfg.HealthCheckPeriod = envDuration("DB_HEALTH_CHECK_PERIOD", time.Minute)
+
+		pool, err = pgxpool.NewWithConfig(context.Background(), poolCfg)
 		if err != nil {
 			log.Fatalf("Unable to connect to database: %v", err)
 		}
-		// Do not defer pool.Close() here, or it will close immediately after main starts!
 
 		store = api.NewPostgresExecutionStore(pool)
 		userStore = api.NewPostgresUserStore(pool)
@@ -80,7 +112,17 @@ func main() {
 	handler := api.NewHandler(workerClient, manager, userStore, sessionStore)
 	authMiddleware := api.RequireAuth(sessionStore, userStore)
 
+	// Health/readiness probes. Readiness reflects DB (if Postgres) + worker reachability.
+	checks := []api.CheckFunc{api.WorkerHealthCheck(conn)}
+	if pool != nil {
+		checks = append(checks, func(ctx context.Context) error { return pool.Ping(ctx) })
+	}
+	health := api.NewHealthHandler(checks...)
+
 	mux := http.NewServeMux()
+
+	mux.HandleFunc("/healthz", health.Healthz)
+	mux.HandleFunc("/readyz", health.Readyz)
 
 	mux.Handle("/v1/verify", authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
@@ -147,10 +189,39 @@ func main() {
 		http.Error(w, "Not found", http.StatusNotFound)
 	})))
 
-	log.Printf("Starting Go API Gateway on %s...", apiAddr)
-	if err := http.ListenAndServe(apiAddr, corsMiddleware(mux)); err != nil {
-		log.Fatalf("Server failed: %v", err)
+	srv := &http.Server{
+		Addr:              apiAddr,
+		Handler:           corsMiddleware(mux),
+		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	go func() {
+		log.Printf("Starting Go API Gateway on %s...", apiAddr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Server failed: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+	log.Println("shutdown signal received; draining...")
+
+	shutdownTimeout := envDuration("SHUTDOWN_TIMEOUT", 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("http shutdown error: %v", err)
+	}
+
+	manager.CancelAll()
+	conn.Close()
+	if pool != nil {
+		pool.Close()
+	}
+	log.Println("shutdown complete")
 }
 
 func corsMiddleware(next http.Handler) http.Handler {

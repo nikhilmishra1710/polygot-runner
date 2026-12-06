@@ -71,7 +71,7 @@ func (x ExecutionEvent_EventType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ExecutionEvent_EventType.Descriptor instead.
 func (ExecutionEvent_EventType) EnumDescriptor() ([]byte, []int) {
-	return file_execution_proto_rawDescGZIP(), []int{2, 0}
+	return file_execution_proto_rawDescGZIP(), []int{3, 0}
 }
 
 type ExecuteRequest struct {
@@ -79,6 +79,7 @@ type ExecuteRequest struct {
 	Language      string                 `protobuf:"bytes,1,opt,name=language,proto3" json:"language,omitempty"`
 	Files         []*SourceFile          `protobuf:"bytes,2,rep,name=files,proto3" json:"files,omitempty"`
 	Stdin         []byte                 `protobuf:"bytes,3,opt,name=stdin,proto3" json:"stdin,omitempty"`
+	Limits        *ResourceLimits        `protobuf:"bytes,4,opt,name=limits,proto3" json:"limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,6 +135,100 @@ func (x *ExecuteRequest) GetStdin() []byte {
 	return nil
 }
 
+func (x *ExecuteRequest) GetLimits() *ResourceLimits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+// Per-request resource limits. Optional fields use proto3 presence so that
+// "unset" falls back to the worker's defaults. Values are validated and
+// clamped by the API and worker respectively.
+type ResourceLimits struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	WallTimeMs         *uint64                `protobuf:"varint,1,opt,name=wall_time_ms,json=wallTimeMs,proto3,oneof" json:"wall_time_ms,omitempty"`
+	CpuLimitMs         *uint64                `protobuf:"varint,2,opt,name=cpu_limit_ms,json=cpuLimitMs,proto3,oneof" json:"cpu_limit_ms,omitempty"`
+	MemoryLimitBytes   *uint64                `protobuf:"varint,3,opt,name=memory_limit_bytes,json=memoryLimitBytes,proto3,oneof" json:"memory_limit_bytes,omitempty"`
+	PidsLimit          *uint32                `protobuf:"varint,4,opt,name=pids_limit,json=pidsLimit,proto3,oneof" json:"pids_limit,omitempty"`
+	FileSizeLimitBytes *uint64                `protobuf:"varint,5,opt,name=file_size_limit_bytes,json=fileSizeLimitBytes,proto3,oneof" json:"file_size_limit_bytes,omitempty"`
+	MaxOpenFiles       *uint64                `protobuf:"varint,6,opt,name=max_open_files,json=maxOpenFiles,proto3,oneof" json:"max_open_files,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ResourceLimits) Reset() {
+	*x = ResourceLimits{}
+	mi := &file_execution_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResourceLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResourceLimits) ProtoMessage() {}
+
+func (x *ResourceLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_execution_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResourceLimits.ProtoReflect.Descriptor instead.
+func (*ResourceLimits) Descriptor() ([]byte, []int) {
+	return file_execution_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ResourceLimits) GetWallTimeMs() uint64 {
+	if x != nil && x.WallTimeMs != nil {
+		return *x.WallTimeMs
+	}
+	return 0
+}
+
+func (x *ResourceLimits) GetCpuLimitMs() uint64 {
+	if x != nil && x.CpuLimitMs != nil {
+		return *x.CpuLimitMs
+	}
+	return 0
+}
+
+func (x *ResourceLimits) GetMemoryLimitBytes() uint64 {
+	if x != nil && x.MemoryLimitBytes != nil {
+		return *x.MemoryLimitBytes
+	}
+	return 0
+}
+
+func (x *ResourceLimits) GetPidsLimit() uint32 {
+	if x != nil && x.PidsLimit != nil {
+		return *x.PidsLimit
+	}
+	return 0
+}
+
+func (x *ResourceLimits) GetFileSizeLimitBytes() uint64 {
+	if x != nil && x.FileSizeLimitBytes != nil {
+		return *x.FileSizeLimitBytes
+	}
+	return 0
+}
+
+func (x *ResourceLimits) GetMaxOpenFiles() uint64 {
+	if x != nil && x.MaxOpenFiles != nil {
+		return *x.MaxOpenFiles
+	}
+	return 0
+}
+
 type SourceFile struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -144,7 +239,7 @@ type SourceFile struct {
 
 func (x *SourceFile) Reset() {
 	*x = SourceFile{}
-	mi := &file_execution_proto_msgTypes[1]
+	mi := &file_execution_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -156,7 +251,7 @@ func (x *SourceFile) String() string {
 func (*SourceFile) ProtoMessage() {}
 
 func (x *SourceFile) ProtoReflect() protoreflect.Message {
-	mi := &file_execution_proto_msgTypes[1]
+	mi := &file_execution_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -169,7 +264,7 @@ func (x *SourceFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceFile.ProtoReflect.Descriptor instead.
 func (*SourceFile) Descriptor() ([]byte, []int) {
-	return file_execution_proto_rawDescGZIP(), []int{1}
+	return file_execution_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *SourceFile) GetPath() string {
@@ -197,7 +292,7 @@ type ExecutionEvent struct {
 
 func (x *ExecutionEvent) Reset() {
 	*x = ExecutionEvent{}
-	mi := &file_execution_proto_msgTypes[2]
+	mi := &file_execution_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -209,7 +304,7 @@ func (x *ExecutionEvent) String() string {
 func (*ExecutionEvent) ProtoMessage() {}
 
 func (x *ExecutionEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_execution_proto_msgTypes[2]
+	mi := &file_execution_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -222,7 +317,7 @@ func (x *ExecutionEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionEvent.ProtoReflect.Descriptor instead.
 func (*ExecutionEvent) Descriptor() ([]byte, []int) {
-	return file_execution_proto_rawDescGZIP(), []int{2}
+	return file_execution_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ExecutionEvent) GetType() ExecutionEvent_EventType {
@@ -256,7 +351,7 @@ type JobResult struct {
 
 func (x *JobResult) Reset() {
 	*x = JobResult{}
-	mi := &file_execution_proto_msgTypes[3]
+	mi := &file_execution_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -268,7 +363,7 @@ func (x *JobResult) String() string {
 func (*JobResult) ProtoMessage() {}
 
 func (x *JobResult) ProtoReflect() protoreflect.Message {
-	mi := &file_execution_proto_msgTypes[3]
+	mi := &file_execution_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -281,7 +376,7 @@ func (x *JobResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobResult.ProtoReflect.Descriptor instead.
 func (*JobResult) Descriptor() ([]byte, []int) {
-	return file_execution_proto_rawDescGZIP(), []int{3}
+	return file_execution_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *JobResult) GetId() string {
@@ -309,7 +404,7 @@ type ExecutionReport struct {
 
 func (x *ExecutionReport) Reset() {
 	*x = ExecutionReport{}
-	mi := &file_execution_proto_msgTypes[4]
+	mi := &file_execution_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -321,7 +416,7 @@ func (x *ExecutionReport) String() string {
 func (*ExecutionReport) ProtoMessage() {}
 
 func (x *ExecutionReport) ProtoReflect() protoreflect.Message {
-	mi := &file_execution_proto_msgTypes[4]
+	mi := &file_execution_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -334,7 +429,7 @@ func (x *ExecutionReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionReport.ProtoReflect.Descriptor instead.
 func (*ExecutionReport) Descriptor() ([]byte, []int) {
-	return file_execution_proto_rawDescGZIP(), []int{4}
+	return file_execution_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ExecutionReport) GetOutput() *Output {
@@ -368,7 +463,7 @@ type Output struct {
 
 func (x *Output) Reset() {
 	*x = Output{}
-	mi := &file_execution_proto_msgTypes[5]
+	mi := &file_execution_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -380,7 +475,7 @@ func (x *Output) String() string {
 func (*Output) ProtoMessage() {}
 
 func (x *Output) ProtoReflect() protoreflect.Message {
-	mi := &file_execution_proto_msgTypes[5]
+	mi := &file_execution_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -393,7 +488,7 @@ func (x *Output) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Output.ProtoReflect.Descriptor instead.
 func (*Output) Descriptor() ([]byte, []int) {
-	return file_execution_proto_rawDescGZIP(), []int{5}
+	return file_execution_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Output) GetStdout() []byte {
@@ -430,7 +525,7 @@ type TerminationReason struct {
 
 func (x *TerminationReason) Reset() {
 	*x = TerminationReason{}
-	mi := &file_execution_proto_msgTypes[6]
+	mi := &file_execution_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -442,7 +537,7 @@ func (x *TerminationReason) String() string {
 func (*TerminationReason) ProtoMessage() {}
 
 func (x *TerminationReason) ProtoReflect() protoreflect.Message {
-	mi := &file_execution_proto_msgTypes[6]
+	mi := &file_execution_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -455,7 +550,7 @@ func (x *TerminationReason) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminationReason.ProtoReflect.Descriptor instead.
 func (*TerminationReason) Descriptor() ([]byte, []int) {
-	return file_execution_proto_rawDescGZIP(), []int{6}
+	return file_execution_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *TerminationReason) GetReason() isTerminationReason_Reason {
@@ -586,7 +681,7 @@ type ExecutionMetrics struct {
 
 func (x *ExecutionMetrics) Reset() {
 	*x = ExecutionMetrics{}
-	mi := &file_execution_proto_msgTypes[7]
+	mi := &file_execution_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -598,7 +693,7 @@ func (x *ExecutionMetrics) String() string {
 func (*ExecutionMetrics) ProtoMessage() {}
 
 func (x *ExecutionMetrics) ProtoReflect() protoreflect.Message {
-	mi := &file_execution_proto_msgTypes[7]
+	mi := &file_execution_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -611,7 +706,7 @@ func (x *ExecutionMetrics) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecutionMetrics.ProtoReflect.Descriptor instead.
 func (*ExecutionMetrics) Descriptor() ([]byte, []int) {
-	return file_execution_proto_rawDescGZIP(), []int{7}
+	return file_execution_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ExecutionMetrics) GetWallTime() *durationpb.Duration {
@@ -646,11 +741,28 @@ var File_execution_proto protoreflect.FileDescriptor
 
 const file_execution_proto_rawDesc = "" +
 	"\n" +
-	"\x0fexecution.proto\x12\fexecution.v1\x1a\x1egoogle/protobuf/duration.proto\"r\n" +
+	"\x0fexecution.proto\x12\fexecution.v1\x1a\x1egoogle/protobuf/duration.proto\"\xa8\x01\n" +
 	"\x0eExecuteRequest\x12\x1a\n" +
 	"\blanguage\x18\x01 \x01(\tR\blanguage\x12.\n" +
 	"\x05files\x18\x02 \x03(\v2\x18.execution.v1.SourceFileR\x05files\x12\x14\n" +
-	"\x05stdin\x18\x03 \x01(\fR\x05stdin\"<\n" +
+	"\x05stdin\x18\x03 \x01(\fR\x05stdin\x124\n" +
+	"\x06limits\x18\x04 \x01(\v2\x1c.execution.v1.ResourceLimitsR\x06limits\"\x8d\x03\n" +
+	"\x0eResourceLimits\x12%\n" +
+	"\fwall_time_ms\x18\x01 \x01(\x04H\x00R\n" +
+	"wallTimeMs\x88\x01\x01\x12%\n" +
+	"\fcpu_limit_ms\x18\x02 \x01(\x04H\x01R\n" +
+	"cpuLimitMs\x88\x01\x01\x121\n" +
+	"\x12memory_limit_bytes\x18\x03 \x01(\x04H\x02R\x10memoryLimitBytes\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"pids_limit\x18\x04 \x01(\rH\x03R\tpidsLimit\x88\x01\x01\x126\n" +
+	"\x15file_size_limit_bytes\x18\x05 \x01(\x04H\x04R\x12fileSizeLimitBytes\x88\x01\x01\x12)\n" +
+	"\x0emax_open_files\x18\x06 \x01(\x04H\x05R\fmaxOpenFiles\x88\x01\x01B\x0f\n" +
+	"\r_wall_time_msB\x0f\n" +
+	"\r_cpu_limit_msB\x15\n" +
+	"\x13_memory_limit_bytesB\r\n" +
+	"\v_pids_limitB\x18\n" +
+	"\x16_file_size_limit_bytesB\x11\n" +
+	"\x0f_max_open_files\"<\n" +
 	"\n" +
 	"SourceFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1a\n" +
@@ -707,36 +819,38 @@ func file_execution_proto_rawDescGZIP() []byte {
 }
 
 var file_execution_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_execution_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_execution_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_execution_proto_goTypes = []any{
 	(ExecutionEvent_EventType)(0), // 0: execution.v1.ExecutionEvent.EventType
 	(*ExecuteRequest)(nil),        // 1: execution.v1.ExecuteRequest
-	(*SourceFile)(nil),            // 2: execution.v1.SourceFile
-	(*ExecutionEvent)(nil),        // 3: execution.v1.ExecutionEvent
-	(*JobResult)(nil),             // 4: execution.v1.JobResult
-	(*ExecutionReport)(nil),       // 5: execution.v1.ExecutionReport
-	(*Output)(nil),                // 6: execution.v1.Output
-	(*TerminationReason)(nil),     // 7: execution.v1.TerminationReason
-	(*ExecutionMetrics)(nil),      // 8: execution.v1.ExecutionMetrics
-	(*durationpb.Duration)(nil),   // 9: google.protobuf.Duration
+	(*ResourceLimits)(nil),        // 2: execution.v1.ResourceLimits
+	(*SourceFile)(nil),            // 3: execution.v1.SourceFile
+	(*ExecutionEvent)(nil),        // 4: execution.v1.ExecutionEvent
+	(*JobResult)(nil),             // 5: execution.v1.JobResult
+	(*ExecutionReport)(nil),       // 6: execution.v1.ExecutionReport
+	(*Output)(nil),                // 7: execution.v1.Output
+	(*TerminationReason)(nil),     // 8: execution.v1.TerminationReason
+	(*ExecutionMetrics)(nil),      // 9: execution.v1.ExecutionMetrics
+	(*durationpb.Duration)(nil),   // 10: google.protobuf.Duration
 }
 var file_execution_proto_depIdxs = []int32{
-	2,  // 0: execution.v1.ExecuteRequest.files:type_name -> execution.v1.SourceFile
-	0,  // 1: execution.v1.ExecutionEvent.type:type_name -> execution.v1.ExecutionEvent.EventType
-	4,  // 2: execution.v1.ExecutionEvent.final_result:type_name -> execution.v1.JobResult
-	5,  // 3: execution.v1.JobResult.report:type_name -> execution.v1.ExecutionReport
-	6,  // 4: execution.v1.ExecutionReport.output:type_name -> execution.v1.Output
-	7,  // 5: execution.v1.ExecutionReport.termination:type_name -> execution.v1.TerminationReason
-	8,  // 6: execution.v1.ExecutionReport.metrics:type_name -> execution.v1.ExecutionMetrics
-	9,  // 7: execution.v1.ExecutionMetrics.wall_time:type_name -> google.protobuf.Duration
-	9,  // 8: execution.v1.ExecutionMetrics.cpu_time:type_name -> google.protobuf.Duration
-	1,  // 9: execution.v1.ExecutionService.Execute:input_type -> execution.v1.ExecuteRequest
-	3,  // 10: execution.v1.ExecutionService.Execute:output_type -> execution.v1.ExecutionEvent
-	10, // [10:11] is the sub-list for method output_type
-	9,  // [9:10] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	3,  // 0: execution.v1.ExecuteRequest.files:type_name -> execution.v1.SourceFile
+	2,  // 1: execution.v1.ExecuteRequest.limits:type_name -> execution.v1.ResourceLimits
+	0,  // 2: execution.v1.ExecutionEvent.type:type_name -> execution.v1.ExecutionEvent.EventType
+	5,  // 3: execution.v1.ExecutionEvent.final_result:type_name -> execution.v1.JobResult
+	6,  // 4: execution.v1.JobResult.report:type_name -> execution.v1.ExecutionReport
+	7,  // 5: execution.v1.ExecutionReport.output:type_name -> execution.v1.Output
+	8,  // 6: execution.v1.ExecutionReport.termination:type_name -> execution.v1.TerminationReason
+	9,  // 7: execution.v1.ExecutionReport.metrics:type_name -> execution.v1.ExecutionMetrics
+	10, // 8: execution.v1.ExecutionMetrics.wall_time:type_name -> google.protobuf.Duration
+	10, // 9: execution.v1.ExecutionMetrics.cpu_time:type_name -> google.protobuf.Duration
+	1,  // 10: execution.v1.ExecutionService.Execute:input_type -> execution.v1.ExecuteRequest
+	4,  // 11: execution.v1.ExecutionService.Execute:output_type -> execution.v1.ExecutionEvent
+	11, // [11:12] is the sub-list for method output_type
+	10, // [10:11] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_execution_proto_init() }
@@ -744,7 +858,8 @@ func file_execution_proto_init() {
 	if File_execution_proto != nil {
 		return
 	}
-	file_execution_proto_msgTypes[6].OneofWrappers = []any{
+	file_execution_proto_msgTypes[1].OneofWrappers = []any{}
+	file_execution_proto_msgTypes[7].OneofWrappers = []any{
 		(*TerminationReason_ExitCode)(nil),
 		(*TerminationReason_Signal)(nil),
 		(*TerminationReason_WallTimeout)(nil),
@@ -759,7 +874,7 @@ func file_execution_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_execution_proto_rawDesc), len(file_execution_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

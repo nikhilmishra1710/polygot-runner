@@ -4,6 +4,7 @@ import { useExecution } from "../hooks/useExecution";
 import { useAuth } from "../hooks/useAuth";
 import { useNavigate } from "react-router-dom";
 import { type Language, SUPPORTED_LANGUAGES } from "../types/language";
+import { type RunLimits, DEFAULT_RUN_LIMITS } from "../types/limits";
 import Header from "../components/Header";
 import LanguageRail from "../components/LanguageRail";
 import Editor from "../components/Editor";
@@ -17,6 +18,9 @@ export default function IDE() {
   );
   const [code, setCode] = useState(selectedLanguage.starter_boilerplate);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [runLimits, setRunLimits] = useState<RunLimits>({
+    ...DEFAULT_RUN_LIMITS,
+  });
 
   const { status, stdout, stderr, run, cancel, clear } = useExecution();
   const { logout } = useAuth();
@@ -30,8 +34,8 @@ export default function IDE() {
 
   const handleRun = useCallback(() => {
     if (running) return;
-    run(code, selectedLanguage);
-  }, [running, run, code, selectedLanguage]);
+    run(code, selectedLanguage, runLimits);
+  }, [running, run, code, selectedLanguage, runLimits]);
 
   const handleHistory = useCallback(() => {
     navigate("/history");
@@ -83,6 +87,8 @@ export default function IDE() {
         onRun={handleRun}
         onCancel={cancel}
         onOpenPalette={() => setPaletteOpen(true)}
+        limits={runLimits}
+        onLimitsChange={setRunLimits}
       />
 
       <div className="flex flex-1 overflow-hidden">

@@ -5,6 +5,7 @@ import { Badge } from "../components/ui/Badge";
 import { cn } from "../components/ui/cn";
 import { connectExecutionStream, type ExecutionDetail, EventType } from "../api/execution";
 import type { BackendExecutionState } from "../types/execution";
+import { DEFAULT_LIMITS } from "../types/limits";
 
 const STATE_CONFIG: Record<BackendExecutionState, { badge: string }> = {
   CREATED: { badge: "bg-gray-600 text-white border-gray-600/30" },
@@ -213,10 +214,11 @@ export default function ExecutionDetail() {
             {activeLeftTab === "config" && (
               <div className="space-y-3 font-mono text-sm">
                 <div className="flex justify-between"><span className="text-g-muted">Language:</span><span className="capitalize">{detail.request?.language ?? detail.language}</span></div>
-                <div className="flex justify-between"><span className="text-g-muted">CPU Limit:</span><span>{detail.request?.limits?.cpu_limit_ms ? `${detail.request.limits.cpu_limit_ms}ms` : "default"}</span></div>
-                <div className="flex justify-between"><span className="text-g-muted">Memory Limit:</span><span>{detail.request?.limits?.memory_limit_bytes ? formatMemory(detail.request.limits.memory_limit_bytes) : "default"}</span></div>
-                <div className="flex justify-between"><span className="text-g-muted">PID Limit:</span><span>{detail.request?.limits?.pids_limit ?? "default"}</span></div>
-                <div className="flex justify-between"><span className="text-g-muted">File Size Limit:</span><span>{detail.request?.limits?.file_size_limit_bytes ? formatMemory(detail.request.limits.file_size_limit_bytes) : "default"}</span></div>
+                <div className="flex justify-between"><span className="text-g-muted">Wall Time:</span><span>{detail.request?.limits?.wall_time_ms ?? DEFAULT_LIMITS.wallTimeMs}ms</span></div>
+                <div className="flex justify-between"><span className="text-g-muted">CPU Limit:</span><span>{detail.request?.limits?.cpu_limit_ms ?? DEFAULT_LIMITS.cpuLimitMs}ms</span></div>
+                <div className="flex justify-between"><span className="text-g-muted">Memory Limit:</span><span>{formatMemory(detail.request?.limits?.memory_limit_bytes ?? DEFAULT_LIMITS.memoryBytes)}</span></div>
+                <div className="flex justify-between"><span className="text-g-muted">PID Limit:</span><span>{detail.request?.limits?.pids_limit ?? DEFAULT_LIMITS.pids}</span></div>
+                <div className="flex justify-between"><span className="text-g-muted">File Size Limit:</span><span>{formatMemory(detail.request?.limits?.file_size_limit_bytes ?? DEFAULT_LIMITS.fileSizeBytes)}</span></div>
                 <div className="flex justify-between"><span className="text-g-muted">Network:</span><span className="text-rose-300">Disabled</span></div>
               </div>
             )}
