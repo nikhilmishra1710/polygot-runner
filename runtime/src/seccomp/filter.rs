@@ -1,13 +1,10 @@
 use libseccomp::{ScmpAction, ScmpFilterContext, ScmpSyscall};
 use std::io;
 
-use tracing::info;
-
 pub struct SeccompFilter;
 
 impl SeccompFilter {
     pub fn install() -> io::Result<()> {
-        info!("seccomp:install");
         // Create the filter context with a default action to KILL the process on violation
         let mut ctx = ScmpFilterContext::new_filter(ScmpAction::KillProcess)
             .map_err(|e| io::Error::other(e.to_string()))?;
@@ -222,7 +219,6 @@ impl SeccompFilter {
         ctx.load()
             .map_err(|e| io::Error::other(e.to_string()))?;
 
-        info!("seccomp:loaded");
         Ok(())
     }
 }

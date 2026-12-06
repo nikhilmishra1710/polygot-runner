@@ -1,16 +1,11 @@
-import type { StreamMessage } from "../types/execution";
+import { EventType as EventTypeValue } from "../types/execution";
+import type { StreamMessage, ExecutionRequest, ExecutionHistoryItem, ExecutionDetail, BackendExecutionState } from "../types/execution";
 import api from "./axios";
 
-// const API_HTTP_BASE = "http://localhost:8080/v1";
-const API_WS_BASE = "ws://localhost:8080/v1";
+export type { StreamMessage, ExecutionRequest, ExecutionHistoryItem, ExecutionDetail, BackendExecutionState };
+export { EventTypeValue as EventType };
 
-export interface ExecutionRequest {
-  language: string;
-  files: Array<{
-    path: string;
-    contents: string;
-  }>;
-}
+const API_WS_BASE = "ws://localhost:8080/v1";
 
 export interface ExecutionRequestResponse {
   id: string;
@@ -33,6 +28,16 @@ export async function cancelExecution(jobId: string): Promise<void> {
   if (response.status !== 204) {
     throw new Error("Failed to cancel execution");
   }
+}
+
+export async function listExecutions(): Promise<ExecutionHistoryItem[]> {
+  const { data } = await api.get<{ exec: ExecutionHistoryItem[] }>("/executions");
+  return data.exec ?? [];
+}
+
+export async function getExecution(jobId: string): Promise<ExecutionDetail> {
+  const { data } = await api.get<ExecutionDetail>(`/executions/${jobId}`);
+  return data;
 }
 
 export function connectExecutionStream(

@@ -7,8 +7,39 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"google.golang.org/protobuf/encoding/protojson"
 	pb "runtime-platform/api/gen/execution/v1"
 )
+
+// marshalJobResult serializes a JobResult with protojson so oneof fields
+// (TerminationReason) and nested metrics survive a storage round-trip.
+// encoding/json cannot unmarshal a protobuf oneof and would silently drop
+// termination + metrics, yielding zeroed exit codes/durations when read back.
+func marshalJobResult(result *pb.JobResult) []byte {
+	if result == nil {
+		return nil
+	}
+	data, err := protojson.Marshal(result)
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+// unmarshalJobResult prefers protojson and falls back to legacy encoding/json
+// output written before this change, so previously stored rows still load.
+func unmarshalJobResult(data []byte) *pb.JobResult {
+	if len(data) == 0 {
+		return nil
+	}
+	result := &pb.JobResult{}
+	if err := protojson.Unmarshal(data, result); err == nil {
+		return result
+	}
+	legacy := &pb.JobResult{}
+	_ = json.Unmarshal(data, legacy)
+	return legacy
+}
 
 // ---------------------------------------------------------
 // UserStore Implementation
@@ -125,17 +156,12 @@ func (s *PostgresExecutionStore) Get(ctx context.Context, userID string, id stri
 	if len(reqBytes) > 0 {
 		json.Unmarshal(reqBytes, &exec.Request)
 	}
-	if len(resBytes) > 0 {
-		json.Unmarshal(resBytes, &exec.Result)
-	}
+	exec.Result = unmarshalJobResult(resBytes)
 	return &exec, nil
 }
 
 func (s *PostgresExecutionStore) UpdateState(ctx context.Context, id string, state JobState, result *pb.JobResult) error {
-	var resBytes []byte
-	if result != nil {
-		resBytes, _ = json.Marshal(result)
-	}
+	resBytes := marshalJobResult(result)
 
 	query := `
 		UPDATE executions 
@@ -160,10 +186,7 @@ func (s *PostgresExecutionStore) UpdateState(ctx context.Context, id string, sta
 }
 
 func (s *PostgresExecutionStore) AppendEvent(ctx context.Context, id string, event *pb.ExecutionEvent) error {
-	var finalResBytes []byte
-	if event.FinalResult != nil {
-		finalResBytes, _ = json.Marshal(event.FinalResult)
-	}
+	finalResBytes := marshalJobResult(event.FinalResult)
 
 	query := `INSERT INTO execution_events (execution_id, event_type, data, final_result) VALUES ($1, $2, $3, $4)`
 	_, err := s.db.Exec(ctx, query, id, int32(event.Type), event.Data, finalResBytes)
@@ -190,18 +213,14 @@ func (s *PostgresExecutionStore) GetEvents(ctx context.Context, id string) ([]*p
 			Type: pb.ExecutionEvent_EventType(evType),
 			Data: data,
 		}
-		if len(finalResBytes) > 0 {
-			var result pb.JobResult
-			json.Unmarshal(finalResBytes, &result)
-			event.FinalResult = &result
-		}
+		event.FinalResult = unmarshalJobResult(finalResBytes)
 		events = append(events, event)
 	}
 	return events, nil
 }
 
 func (s *PostgresExecutionStore) List(ctx context.Context, userID string) ([]*Execution, error) {
-	query := `SELECT id, user_id, state, created_at FROM executions WHERE user_id = $1 ORDER BY created_at DESC`
+	query := `SELECT id, user_id, state, request, result, created_at FROM executions WHERE user_id = $1 ORDER BY created_at DESC`
 	rows, err := s.db.Query(ctx, query, userID)
 	if err != nil {
 		return nil, err
@@ -212,10 +231,15 @@ func (s *PostgresExecutionStore) List(ctx context.Context, userID string) ([]*Ex
 	for rows.Next() {
 		var exec Execution
 		var state string
-		if err := rows.Scan(&exec.ID, &exec.UserID, &state, &exec.CreatedAt); err != nil {
+		var reqBytes, resBytes []byte
+		if err := rows.Scan(&exec.ID, &exec.UserID, &state, &reqBytes, &resBytes, &exec.CreatedAt); err != nil {
 			return nil, err
 		}
 		exec.State = JobState(state)
+		if len(reqBytes) > 0 {
+			json.Unmarshal(reqBytes, &exec.Request)
+		}
+		exec.Result = unmarshalJobResult(resBytes)
 		executions = append(executions, &exec)
 	}
 	return executions, nil

@@ -5,6 +5,13 @@ export type ExecutionState =
   | "FAILED"
   | "CANCELLED";
 
+export type BackendExecutionState =
+  | "CREATED"
+  | "RUNNING"
+  | "COMPLETED"
+  | "FAILED"
+  | "CANCELLED";
+
 export const EventType = {
   STARTED: 0,
   STDOUT: 1,
@@ -12,10 +19,48 @@ export const EventType = {
   FINISHED: 3,
 } as const;
 
-// Extract the values as a type (0 | 1 | 2 | 3)
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
 export interface StreamMessage {
   type: EventType;
-  data?: string; // Base64 encoded string from Go
+  data?: string;
+}
+
+export interface ExecutionHistoryItem {
+  id: string;
+  state: BackendExecutionState;
+  createdAt: string;
+  language: string;
+  durationMs?: number | null;
+  memoryBytes?: number | null;
+}
+
+export interface JobResult {
+  exit_code: number;
+  stdout: string;
+  stderr: string;
+  duration_ms: number;
+  memory_bytes: number;
+  timed_out: boolean;
+  started_at?: string;
+  finished_at?: string;
+}
+
+export interface ExecutionDetail extends ExecutionHistoryItem {
+  request: ExecutionRequest;
+  result?: JobResult;
+}
+
+export interface ExecutionRequest {
+  language: string;
+  files: Array<{
+    path: string;
+    contents: string;
+  }>;
+  limits?: {
+    cpu_limit_ms?: number;
+    memory_limit_bytes?: number;
+    pids_limit?: number;
+    file_size_limit_bytes?: number;
+  };
 }

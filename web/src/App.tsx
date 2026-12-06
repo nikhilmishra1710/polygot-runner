@@ -11,6 +11,8 @@ import PublicRoute from "./routes/PublicRoutes";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import IDE from "./pages/IDE";
+import History from "./pages/History";
+import ExecutionDetail from "./pages/ExecutionDetail";
 
 const router = createBrowserRouter([
   {
@@ -23,7 +25,11 @@ const router = createBrowserRouter([
   },
   {
     element: <ProtectedRoute />,
-    children: [{ path: "/ide", element: <IDE /> }],
+    children: [
+      { path: "/ide", element: <IDE /> },
+      { path: "/history", element: <History /> },
+      { path: "/history/:id", element: <ExecutionDetail /> },
+    ],
   },
   {
     path: "*",

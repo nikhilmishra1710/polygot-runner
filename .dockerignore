@@ -52,7 +52,7 @@ web/node_modules/
 web/.vite/
 
 # API
-api/migrations/*.sql
+# api/migrations/*.sql
 
 # Protobuf generated (will be regenerated)
 # runtime/src/protocol/

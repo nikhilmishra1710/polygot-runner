@@ -894,11 +894,15 @@ func TestExecutionAuthorization(t *testing.T) {
 		}
 		defer aResp.Body.Close()
 
-		var history []map[string]interface{}
-		json.NewDecoder(aResp.Body).Decode(&history)
+		var listBody struct {
+			Exec []map[string]interface{} `json:"exec"`
+		}
+		if err := json.NewDecoder(aResp.Body).Decode(&listBody); err != nil {
+			t.Fatalf("failed to decode execution list: %v", err)
+		}
 
 		// 3. Verify User B's job ID does not appear in User A's list
-		for _, job := range history {
+		for _, job := range listBody.Exec {
 			if job["id"].(string) == userBJobID {
 				t.Errorf("Data leak: User A's history contains User B's job (%s)", userBJobID)
 			}

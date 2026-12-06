@@ -19,14 +19,23 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
+  /* Each browser hits the same Vite dev server, which compiles Monaco on demand.
+     Running browsers in parallel starves the slow ones (Firefox/WebKit) and
+     causes goto/mount timeouts, so serialize. */
+  workers: 1,
+  /* Upper bound for a whole test (goto + run + assertions). */
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
   reporter: 'html',
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('')`. */
     // baseURL: 'http://localhost:3000',
+
+    /* Slack for cold Monaco compilation in the dev server. */
+    navigationTimeout: 60_000,
+    actionTimeout: 30_000,
 
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',

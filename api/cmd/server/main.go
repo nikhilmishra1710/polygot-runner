@@ -109,6 +109,8 @@ func main() {
 	mux.Handle("/v1/executions", authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			handler.CreateExecution(w, r)
+		} else if r.Method == http.MethodGet {
+			handler.ListExecutions(w, r)
 		} else {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}

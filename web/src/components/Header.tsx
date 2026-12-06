@@ -2,6 +2,7 @@ import { type Language } from "../types/language";
 import { type ExecutionState } from "../types/execution";
 import { Button } from "./ui/Button";
 import { cn } from "./ui/cn";
+import { useNavigate } from "react-router-dom";
 
 interface HeaderProps {
   languages: Language[];
@@ -24,6 +25,7 @@ export default function Header({
 }: HeaderProps) {
   const running = status === "RUNNING";
   const disabled = running;
+  const navigate = useNavigate();
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-g-line bg-g-bg px-4">
@@ -71,6 +73,14 @@ export default function Header({
       >
         ⌘K
       </button>
+
+      <Button
+        size="sm"
+        className="h-9 px-4 text-sm"
+        onClick={() => navigate("/history")}
+      >
+        History
+      </Button>
 
       <Button onClick={onRun} disabled={running} size="sm" className="h-9 px-4 text-sm">
         Run

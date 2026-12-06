@@ -1,7 +1,5 @@
 use std::io;
 
-use tracing::{debug, info};
-
 fn write_setgroups(pid: libc::pid_t) -> io::Result<()> {
     let path = format!("/proc/{pid}/setgroups");
 
@@ -32,7 +30,6 @@ pub struct NamespaceManager;
 
 impl NamespaceManager {
     pub fn enter_user_namespace() -> io::Result<()> {
-        debug!("namespace:user-enter");
         let rc = unsafe { libc::unshare(libc::CLONE_NEWUSER) };
 
         if rc == -1 {
@@ -43,7 +40,6 @@ impl NamespaceManager {
     }
 
     pub fn finish_user_namespace(pid: libc::pid_t) -> io::Result<()> {
-        info!(pid, "namespace:user-map-write");
         write_setgroups(pid)?;
         write_uid_map(pid)?;
         write_gid_map(pid)?;
@@ -56,7 +52,6 @@ pub struct MountNamespace;
 
 impl MountNamespace {
     pub fn enter() -> io::Result<()> {
-        debug!("namespace:mount-enter");
         let rc = unsafe { libc::unshare(libc::CLONE_NEWNS) };
 
         if rc == -1 {

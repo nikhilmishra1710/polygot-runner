@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useMemo } from "react";
 import { Group, Panel, Separator as PanelSeparator } from "react-resizable-panels";
 import { useExecution } from "../hooks/useExecution";
 import { useAuth } from "../hooks/useAuth";
+import { useNavigate } from "react-router-dom";
 import { type Language, SUPPORTED_LANGUAGES } from "../types/language";
 import Header from "../components/Header";
 import LanguageRail from "../components/LanguageRail";
@@ -19,6 +20,7 @@ export default function IDE() {
 
   const { status, stdout, stderr, run, cancel, clear } = useExecution();
   const { logout } = useAuth();
+  const navigate = useNavigate();
   const running = status === "RUNNING";
 
   const handleLanguageChange = useCallback((lang: Language) => {
@@ -30,6 +32,10 @@ export default function IDE() {
     if (running) return;
     run(code, selectedLanguage);
   }, [running, run, code, selectedLanguage]);
+
+  const handleHistory = useCallback(() => {
+    navigate("/history");
+  }, [navigate]);
 
   // ⌘K / Ctrl-K toggles the palette; ⌘↵ / Ctrl-↵ runs the code
   useEffect(() => {
@@ -50,6 +56,7 @@ export default function IDE() {
   const actions = useMemo<PaletteAction[]>(() => {
     const list: PaletteAction[] = [
       { id: "run", label: "Run code", hint: "⌘↵", run: handleRun },
+      { id: "history", label: "View execution history", hint: "⌘H", run: handleHistory },
     ];
     if (running) {
       list.push({ id: "cancel", label: "Cancel execution", run: cancel });
@@ -64,7 +71,7 @@ export default function IDE() {
     }
     list.push({ id: "logout", label: "Sign out", run: () => void logout() });
     return list;
-  }, [handleRun, running, cancel, clear, handleLanguageChange, logout]);
+  }, [handleRun, handleHistory, running, cancel, clear, handleLanguageChange, logout]);
 
   return (
     <div className="flex h-screen flex-col bg-g-bg font-sans text-g-ink">

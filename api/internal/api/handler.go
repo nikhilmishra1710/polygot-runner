@@ -128,16 +128,21 @@ func (h *Handler) ListExecutions(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	exec, err := h.manager.Store.List(r.Context(), user.ID)
+	execs, err := h.manager.Store.List(r.Context(), user.ID)
 	if err != nil {
 		log.Printf("execution:list:error user=%s err=%v", user.ID, err)
 		http.Error(w, "Execution not found", http.StatusNotFound)
 		return
 	}
 
+	views := make([]executionSummaryView, 0, len(execs))
+	for _, exec := range execs {
+		views = append(views, newExecutionSummaryView(exec))
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"exec": exec,
+		"exec": views,
 	})
 }
 
@@ -157,10 +162,12 @@ func (h *Handler) GetExecution(w http.ResponseWriter, r *http.Request, id string
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"id":         exec.ID,
-		"state":      exec.State,
-		"created_at": exec.CreatedAt,
-		"result":     exec.Result,
+		"id":        exec.ID,
+		"state":     exec.State,
+		"createdAt": exec.CreatedAt,
+		"language":  exec.Request.GetLanguage(),
+		"request":   exec.Request,
+		"result":    newExecutionResultView(exec.Result),
 	})
 }
 

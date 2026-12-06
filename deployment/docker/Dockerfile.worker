@@ -14,8 +14,8 @@ COPY runtime/ ./runtime/
 # Copy proto files to where build.rs expects them (../proto relative to runtime/)
 COPY proto/ ./proto/
 
-# Build with release profile
-RUN cd runtime && cargo build --release --bin workerd
+# Build with release profile (clean first to avoid cargo cache)
+RUN cd runtime && cargo clean && cargo build --release --bin workerd
 
 # Runtime stage - minimal image
 FROM debian:stable-slim AS runtime
@@ -30,9 +30,8 @@ WORKDIR /app
 # Copy the release binary
 COPY --from=builder /src/runtime/target/release/workerd /app/workerd
 
-# Create non-root user for security
-RUN useradd -r -s /bin/false -u 1000 appuser && chown appuser:appuser /app/workerd
-USER appuser
+# Run as root for cgroup/namespace management (required for sandbox)
+# User namespace isolation happens inside the sandbox via clone3/CLONE_NEWUSER
 
 EXPOSE 50051
 
