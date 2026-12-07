@@ -38,6 +38,38 @@ fn runs_python_program() {
 }
 
 #[test]
+fn writes_stdin_program() {
+    let dir = tempdir().unwrap();
+
+    std::fs::write(
+        dir.path().join("main.py"),
+        r#"import sys
+data = sys.stdin.read()
+print(data.upper(), end="")"#,
+    )
+    .unwrap();
+
+    let executable = Executable {
+        path: PathBuf::from("/usr/bin/python3"),
+    };
+    let runtime = NativeProcessRunner::new();
+    let result = runtime
+        .run(RuntimeCommand {
+            executable,
+            args: vec!["main.py".to_string()],
+            working_directory: dir.path().to_path_buf(),
+            stdin: b"hello from stdin\n".to_vec(),
+            limits: wall_time_limit(Duration::from_secs(2)),
+        })
+        .unwrap();
+
+    assert_eq!(
+        String::from_utf8(result.output.stdout).unwrap(),
+        "HELLO FROM STDIN\n"
+    );
+}
+
+#[test]
 fn test_multi_file_python() {
     let file1_source = r#"
 import file1

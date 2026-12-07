@@ -19,6 +19,12 @@ export default function Editor({
         language={monacoLanguage}
         value={code}
         onChange={(value) => onChange(value || "")}
+        onMount={(editor) => {
+          requestAnimationFrame(() => {
+            const node = editor.getDomNode();
+            if (node) node.dataset.editorReady = "true";
+          });
+        }}
         theme="vs-dark"
         options={{
           minimap: { enabled: false },

@@ -1,6 +1,9 @@
 package api
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -28,6 +31,56 @@ func baseRequest() *pb.ExecuteRequest {
 	return &pb.ExecuteRequest{
 		Language: "python",
 		Files:    []*pb.SourceFile{{Path: "main.py", Contents: []byte("print(1)")}},
+	}
+}
+
+func TestValidateStdinSize(t *testing.T) {
+	cases := []struct {
+		name    string
+		size    int
+		wantErr bool
+	}{
+		{name: "empty", size: 0},
+		{name: "at limit", size: maxStdinSize},
+		{name: "over limit", size: maxStdinSize + 1, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := baseRequest()
+			req.Stdin = make([]byte, tc.size)
+			err := ValidateExecutionRequestWithPolicy(req, testLimitPolicy)
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "stdin too large") {
+					t.Fatalf("expected stdin size error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("valid stdin size rejected: %v", err)
+			}
+		})
+	}
+}
+
+func TestExecuteRequestJSONDecodesStdin(t *testing.T) {
+	contents := "print(1)"
+	stdin := "héllo 世界\n"
+	payload := fmt.Sprintf(
+		`{"language":"python","files":[{"path":"main.py","contents":%q}],"stdin":%q}`,
+		base64.StdEncoding.EncodeToString([]byte(contents)),
+		base64.StdEncoding.EncodeToString([]byte(stdin)),
+	)
+
+	var req pb.ExecuteRequest
+	if err := json.Unmarshal([]byte(payload), &req); err != nil {
+		t.Fatalf("decode request: %v", err)
+	}
+	if got := string(req.GetFiles()[0].GetContents()); got != contents {
+		t.Fatalf("contents = %q, want %q", got, contents)
+	}
+	if got := string(req.GetStdin()); got != stdin {
+		t.Fatalf("stdin = %q, want %q", got, stdin)
 	}
 }
 

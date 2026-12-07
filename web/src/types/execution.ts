@@ -57,6 +57,7 @@ export interface ExecutionRequest {
     path: string;
     contents: string;
   }>;
+  stdin?: string;
   limits?: {
     wall_time_ms?: number;
     cpu_limit_ms?: number;

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { setMonacoValue, waitForEditor } from "./support/editor";
 
 const API_BASE = "http://localhost:8080";
 const WEB_BASE = "http://localhost:5173";
@@ -15,10 +16,7 @@ test.describe("Per-request resource limits", () => {
     });
 
     await page.goto(`${WEB_BASE}/ide`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator(".monaco-editor")).toContainText(
-      "Hello from runner",
-      { timeout: 15000 },
-    );
+    await waitForEditor(page);
   });
 
   test("applies a per-request wall-time limit and reports a timeout", async ({
@@ -39,27 +37,9 @@ test.describe("Per-request resource limits", () => {
     // Replace the editor contents with an infinite loop. Setting the Monaco
     // model directly is browser-agnostic (WebKit reports a mac platform, which
     // breaks Ctrl+A select-all).
-    await page.evaluate((source) => {
-      const monaco = (
-        window as unknown as {
-          monaco?: {
-            editor: {
-              getModels: () => Array<{ setValue: (value: string) => void }>;
-            };
-          };
-        }
-      ).monaco;
-      const model = monaco?.editor.getModels()[0];
-      if (!model) throw new Error("Monaco model not available");
-      model.setValue(source);
-    }, "while True:\n  pass");
+    await setMonacoValue(page, "while True:\n  pass");
 
-    await expect(page.locator(".monaco-editor")).toContainText("while True:");
-    await expect(page.locator(".monaco-editor")).not.toContainText(
-      "Hello from runner",
-    );
-
-    await page.getByRole("button", { name: "Run" }).click();
+    await page.getByRole("button", { name: "Run" }).dispatchEvent("click");
 
     // A 1s wall-time limit must terminate the infinite loop.
     await expect(page.getByText("Completed", { exact: true })).toBeVisible({

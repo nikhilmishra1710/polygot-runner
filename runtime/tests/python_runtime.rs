@@ -39,7 +39,7 @@ fn builds_python_command_check_compile_none() {
             path: "main.py".into(),
             contents: b"print('Hello')".to_vec(),
         }],
-        stdin: Vec::new(),
+        stdin: b"hello from stdin\n".to_vec(),
         limits: ResourceLimits::default(),
     };
 

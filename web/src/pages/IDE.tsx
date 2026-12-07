@@ -8,7 +8,7 @@ import { type RunLimits, DEFAULT_RUN_LIMITS } from "../types/limits";
 import Header from "../components/Header";
 import LanguageRail from "../components/LanguageRail";
 import Editor from "../components/Editor";
-import OutputPanel from "../components/OutputPanel";
+import OutputPanel, { type ConsoleTab } from "../components/OutputPanel";
 import StatusBar from "../components/StatusBar";
 import CommandPalette, { type PaletteAction } from "../components/CommandPalette";
 
@@ -17,6 +17,8 @@ export default function IDE() {
     SUPPORTED_LANGUAGES[0],
   );
   const [code, setCode] = useState(selectedLanguage.starter_boilerplate);
+  const [stdin, setStdin] = useState("");
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>("output");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [runLimits, setRunLimits] = useState<RunLimits>({
     ...DEFAULT_RUN_LIMITS,
@@ -34,8 +36,9 @@ export default function IDE() {
 
   const handleRun = useCallback(() => {
     if (running) return;
-    run(code, selectedLanguage, runLimits);
-  }, [running, run, code, selectedLanguage, runLimits]);
+    setConsoleTab("output");
+    run(code, selectedLanguage, runLimits, stdin);
+  }, [running, run, code, selectedLanguage, runLimits, stdin]);
 
   const handleHistory = useCallback(() => {
     navigate("/history");
@@ -116,6 +119,10 @@ export default function IDE() {
               stdout={stdout}
               stderr={stderr}
               status={status}
+              stdin={stdin}
+              activeTab={consoleTab}
+              onTabChange={setConsoleTab}
+              onStdinChange={setStdin}
               onClear={clear}
             />
           </Panel>

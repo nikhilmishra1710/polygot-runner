@@ -96,6 +96,49 @@ async fn grpc_executes_job_end_to_end() {
 }
 
 #[tokio::test]
+async fn grpc_executes_job_with_stdin() {
+    let mut client = setup_grpc_test_client().await;
+
+    let request = ExecuteRequest {
+        language: "python".to_string(),
+        files: vec![SourceFile {
+            path: "main.py".to_string(),
+            contents: b"name = input()\nprint(f'Hello, {name}!')".to_vec(),
+        }],
+        stdin: b"Ada\n".to_vec(),
+        limits: None,
+    };
+
+    let mut stream = client
+        .execute(request)
+        .await
+        .expect("failed to send execute request")
+        .into_inner();
+
+    let mut final_result = None;
+    let mut combined_stdout = Vec::new();
+
+    while let Some(event) = stream.message().await.expect("Failed to read from stream") {
+        match event.r#type() {
+            EventType::Stdout => combined_stdout.extend_from_slice(&event.data),
+            EventType::Finished => {
+                final_result = event.final_result;
+                break;
+            }
+            _ => {}
+        }
+    }
+
+    let result = final_result.expect("Did not receive a final result");
+    let report = result.report.expect("Did not receive a report");
+    assert_eq!(
+        report.termination.unwrap().reason.unwrap(),
+        Reason::ExitCode(0)
+    );
+    assert_eq!(String::from_utf8_lossy(&combined_stdout), "Hello, Ada!\n");
+}
+
+#[tokio::test]
 async fn grpc_returns_execution_failure_without_killing_server() {
     let mut client = setup_grpc_test_client().await;
 

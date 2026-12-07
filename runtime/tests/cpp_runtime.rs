@@ -54,7 +54,7 @@ fn builds_cpp_command_check_compile_not_none() {
             }"
             .to_vec(),
         }],
-        stdin: Vec::new(),
+        stdin: b"hello from stdin\n".to_vec(),
         limits: ResourceLimits::default(),
     };
 

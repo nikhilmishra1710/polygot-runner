@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
-
-const starter_boilerplate = "Hello from runner";
+import { setMonacoValue } from "./support/editor";
 
 test.describe("Polyglot Runtime E2E", () => {
   test.beforeEach(async ({ page, context }) => {
@@ -21,26 +20,12 @@ test.describe("Polyglot Runtime E2E", () => {
   test("executes python code and streams output from rust backend", async ({
     page,
   }) => {
-    await expect(page.locator(".monaco-editor")).toContainText(
-      starter_boilerplate,
-      { timeout: 15000 },
-    );
-
-    await page.locator(".monaco-editor").click();
-
-    await page.keyboard.press("End");
-    await page.keyboard.press("Shift+Home");
-    await page.keyboard.press("Backspace");
-
-    await page.keyboard.insertText(
+    await setMonacoValue(
+      page,
       'import sys\nprint("Hello to stdout")\nprint("Error to stderr", file=sys.stderr)',
     );
 
-    await expect(page.locator(".monaco-editor")).toContainText(
-      "Hello to stdout",
-    );
-
-    await page.getByRole("button", { name: "Run" }).click();
+    await page.getByRole("button", { name: "Run" }).dispatchEvent("click");
 
     await expect(page.getByText("Running", { exact: true })).toBeVisible();
 
@@ -53,26 +38,33 @@ test.describe("Polyglot Runtime E2E", () => {
     await expect(page.getByText("Completed", { exact: true })).toBeVisible();
   });
 
-  test("cancels a running execution successfully", async ({ page }) => {
-    await expect(page.locator(".monaco-editor")).toContainText(
-      starter_boilerplate,
+  test("sends static stdin to the running process", async ({ page }) => {
+    await setMonacoValue(
+      page,
+      'name = input("Name: ")\nprint(f"Hello, {name}!")',
     );
 
-    await page.locator(".monaco-editor").click();
+    await page.getByRole("tab", { name: "Input" }).click();
+    await page.getByRole("textbox", { name: "Standard input" }).fill("Ada\n");
+    await page.getByRole("button", { name: "Run" }).dispatchEvent("click");
 
-    await page.keyboard.press("ControlOrMeta+a");
-    await page.keyboard.press("Backspace");
+    await expect(page.getByText("Running", { exact: true })).toBeVisible();
+    await expect(
+      page.locator("pre", { hasText: "Hello, Ada!" }),
+    ).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("Completed", { exact: true })).toBeVisible();
+  });
 
-    await page.keyboard.insertText(
+  test("cancels a running execution successfully", async ({ page }) => {
+    await setMonacoValue(
+      page,
       "import time\nwhile True:\n  time.sleep(0.1)",
     );
 
-    await expect(page.locator(".monaco-editor")).toContainText("while True:");
-
-    await page.getByRole("button", { name: "Run" }).click();
+    await page.getByRole("button", { name: "Run" }).dispatchEvent("click");
     await expect(page.getByText("Running", { exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Cancel" }).dispatchEvent("click");
 
     await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
   });

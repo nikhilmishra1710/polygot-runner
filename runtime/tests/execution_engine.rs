@@ -40,6 +40,73 @@ fn executes_python_program() {
 }
 
 #[test]
+fn executes_python_program_with_stdin() {
+    let engine = ExecutionEngine::new();
+
+    let request = ExecutionRequest {
+        language: Language::Python,
+        files: vec![SourceFile {
+            path: "main.py".into(),
+            contents: b"name = input()\nprint(f'Hello, {name}!')".to_vec(),
+        }],
+        stdin: b"Ada\n".to_vec(),
+        limits: ResourceLimits::default(),
+    };
+
+    let result = engine.execute(&request).unwrap();
+
+    assert_eq!(result.termination, TerminationReason::ExitCode(0));
+    assert_eq!(
+        String::from_utf8(result.output.stdout).unwrap(),
+        "Hello, Ada!\n"
+    );
+}
+
+#[test]
+fn empty_stdin_returns_eof() {
+    let engine = ExecutionEngine::new();
+
+    let request = ExecutionRequest {
+        language: Language::Python,
+        files: vec![SourceFile {
+            path: "main.py".into(),
+            contents: b"import sys\nprint(len(sys.stdin.buffer.read()))".to_vec(),
+        }],
+        stdin: Vec::new(),
+        limits: wall_time_limit(Duration::from_secs(5)),
+    };
+
+    let result = engine.execute(&request).unwrap();
+
+    assert_eq!(result.termination, TerminationReason::ExitCode(0));
+    assert_eq!(String::from_utf8(result.output.stdout).unwrap(), "0\n");
+}
+
+#[test]
+fn large_stdin_does_not_deadlock() {
+    let engine = ExecutionEngine::new();
+    let input = vec![b'x'; 256 * 1024];
+
+    let request = ExecutionRequest {
+        language: Language::Python,
+        files: vec![SourceFile {
+            path: "main.py".into(),
+            contents: b"import sys\nprint(len(sys.stdin.buffer.read()))".to_vec(),
+        }],
+        stdin: input.clone(),
+        limits: wall_time_limit(Duration::from_secs(5)),
+    };
+
+    let result = engine.execute(&request).unwrap();
+
+    assert_eq!(result.termination, TerminationReason::ExitCode(0));
+    assert_eq!(
+        String::from_utf8(result.output.stdout).unwrap(),
+        format!("{}\n", input.len())
+    );
+}
+
+#[test]
 fn executes_python_program_infinite_loop() {
     let engine = ExecutionEngine::new();
 

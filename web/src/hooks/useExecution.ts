@@ -4,11 +4,30 @@ import {
   createExecution,
   cancelExecution,
   connectExecutionStream,
+  getExecution,
 } from "../api/execution";
-import { type ExecutionState, EventType } from "../types/execution";
+import {
+  type ExecutionState,
+  type BackendExecutionState,
+  EventType,
+} from "../types/execution";
 import type { ExecutionRequest } from "../types/execution";
 import { type Language } from "../types/language";
 import type { RunLimits } from "../types/limits";
+import { decodeBase64ToBytes, encodeBase64Utf8 } from "../lib/base64";
+
+function toExecutionState(state: BackendExecutionState): ExecutionState {
+  switch (state) {
+    case "COMPLETED":
+      return "COMPLETED";
+    case "FAILED":
+      return "FAILED";
+    case "CANCELLED":
+      return "CANCELLED";
+    default:
+      return "FAILED";
+  }
+}
 
 export function useExecution() {
   const [stdout, setStdout] = useState("");
@@ -17,8 +36,19 @@ export function useExecution() {
 
   const activeJobId = useRef<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const finishedRef = useRef(false);
+  const cancelRequestedRef = useRef(false);
+  const startingRef = useRef(false);
 
-  const run = async (code: string, language: Language, limits?: RunLimits) => {
+  const run = async (
+    code: string,
+    language: Language,
+    limits?: RunLimits,
+    stdin = "",
+  ) => {
+    finishedRef.current = false;
+    cancelRequestedRef.current = false;
+    startingRef.current = true;
     setStdout("");
     setStderr("");
     setStatus("RUNNING");
@@ -26,8 +56,13 @@ export function useExecution() {
     try {
       const requestPayload: ExecutionRequest = {
         language: language.id,
-        files: [{ path: language.fileName, contents: btoa(code) }],
+        files: [
+          { path: language.fileName, contents: encodeBase64Utf8(code) },
+        ],
       };
+      if (stdin) {
+        requestPayload.stdin = encodeBase64Utf8(stdin);
+      }
 
       const wireLimits: NonNullable<ExecutionRequest["limits"]> = {};
       if (limits?.wallTimeSec != null) {
@@ -51,32 +86,82 @@ export function useExecution() {
 
       const jobId = await createExecution(requestPayload);
       activeJobId.current = jobId;
+      startingRef.current = false;
       console.debug("execution:run:started", { jobId, language: language.id });
+
+      if (cancelRequestedRef.current) {
+        try {
+          await cancelExecution(jobId);
+          finishedRef.current = true;
+          setStatus("CANCELLED");
+          return;
+        } catch (err) {
+          cancelRequestedRef.current = false;
+          console.error("Failed to cancel pending execution:", err);
+        }
+      }
+
+      const stdoutDecoder = new TextDecoder();
+      const stderrDecoder = new TextDecoder();
+      const flushDecodedOutput = () => {
+        const stdoutTail = stdoutDecoder.decode();
+        const stderrTail = stderrDecoder.decode();
+        if (stdoutTail) setStdout((prev) => prev + stdoutTail);
+        if (stderrTail) setStderr((prev) => prev + stderrTail);
+      };
+
+      const reconcileTerminalState = async () => {
+        try {
+          const detail = await getExecution(jobId);
+          if (activeJobId.current !== jobId || finishedRef.current) return;
+          setStatus(toExecutionState(detail.state));
+        } catch (err) {
+          console.error("Failed to reconcile execution state:", err);
+          if (activeJobId.current === jobId && !finishedRef.current) {
+            setStatus("FAILED");
+          }
+        }
+      };
 
       wsRef.current = connectExecutionStream(
         jobId,
         (msg) => {
           if (msg.type === EventType.STDOUT && msg.data) {
-            const data = msg.data;
-            setStdout((prev) => prev + atob(data));
+            const text = stdoutDecoder.decode(
+              decodeBase64ToBytes(msg.data),
+              { stream: true },
+            );
+            if (text) setStdout((prev) => prev + text);
           } else if (msg.type === EventType.STDERR && msg.data) {
-            const data = msg.data;
-            setStderr((prev) => prev + atob(data));
+            const text = stderrDecoder.decode(
+              decodeBase64ToBytes(msg.data),
+              { stream: true },
+            );
+            if (text) setStderr((prev) => prev + text);
           } else if (msg.type === EventType.FINISHED) {
             console.debug("execution:run:finished", { jobId });
-            setStatus("COMPLETED");
+            finishedRef.current = true;
+            flushDecodedOutput();
+            setStatus(
+              cancelRequestedRef.current ? "CANCELLED" : "COMPLETED",
+            );
           }
         },
-        () =>
-          setStatus((current) =>
-            current === "RUNNING" ? "COMPLETED" : current,
-          ),
+        () => {
+          flushDecodedOutput();
+          if (finishedRef.current) return;
+          void reconcileTerminalState();
+        },
         (err) => {
+          if (finishedRef.current) return;
           console.error("WebSocket Error:", err);
-          setStatus("FAILED");
+          setStatus((current) =>
+            current === "RUNNING" ? "FAILED" : current,
+          );
         },
       );
     } catch (err) {
+      startingRef.current = false;
       console.error(err);
       setStderr(`System Error: ${err}`);
       setStatus("FAILED");
@@ -84,13 +169,20 @@ export function useExecution() {
   };
 
   const cancel = async () => {
-    if (!activeJobId.current) return;
+    const jobId = activeJobId.current;
+    cancelRequestedRef.current = true;
+    if (!jobId) {
+      if (!startingRef.current) cancelRequestedRef.current = false;
+      return;
+    }
     try {
-      console.debug("execution:cancel", { jobId: activeJobId.current });
-      await cancelExecution(activeJobId.current);
+      console.debug("execution:cancel", { jobId });
+      await cancelExecution(jobId);
+      finishedRef.current = true;
       setStatus("CANCELLED");
       if (wsRef.current) wsRef.current.close();
     } catch (err) {
+      cancelRequestedRef.current = false;
       console.error("Failed to cancel:", err);
     }
   };

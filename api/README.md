@@ -54,12 +54,14 @@ Execute code in a sandboxed environment.
   "files": [
     {
       "path": "main.py",
-      "contents": "print('Hello')"
+      "contents": "cHJpbnQoJ0hlbGxvJyk="
     }
   ],
-  "stdin": ""
+  "stdin": "QWRhCg=="
 }
 ```
+
+File contents and stdin are base64-encoded UTF-8 bytes. Stdin is optional and limited to 1 MiB. It is written before the process starts; the process receives EOF after the input is consumed.
 
 **Response:**
 

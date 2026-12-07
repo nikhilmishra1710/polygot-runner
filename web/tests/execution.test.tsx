@@ -4,6 +4,7 @@ import { renderHook, act } from "@testing-library/react";
 import { useExecution } from "../src/hooks/useExecution";
 import { EventType } from "../src/types/execution";
 import { SUPPORTED_LANGUAGES } from "../src/types/language";
+import { encodeBase64Utf8 } from "../src/lib/base64";
 
 let mockWsInstance: {
   onmessage: ((event: { data: string }) => void) | null;
@@ -59,6 +60,7 @@ Object.defineProperty(MockWebSocket.prototype, "close", {
 vi.mock("../src/api/axios", () => ({
   default: {
     post: vi.fn(),
+    get: vi.fn(),
   },
 }));
 
@@ -66,6 +68,7 @@ vi.stubGlobal("WebSocket", MockWebSocket);
 
 import api from "../src/api/axios";
 const mockPost = vi.mocked(api.post) as ReturnType<typeof vi.fn>;
+const mockGet = vi.mocked(api.get) as ReturnType<typeof vi.fn>;
 
 describe("useExecution Hook Flow", () => {
   const pythonLang = SUPPORTED_LANGUAGES.find((l) => l.id === "python")!;
@@ -73,6 +76,7 @@ describe("useExecution Hook Flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPost.mockReset();
+    mockGet.mockReset();
     mockWsInstance = null;
   });
 
@@ -126,6 +130,54 @@ describe("useExecution Hook Flow", () => {
     expect(result.current.status).toBe("COMPLETED");
   });
 
+  it("sends stdin and decodes UTF-8 output", async () => {
+    mockPost.mockResolvedValueOnce({
+      data: { id: "job-stdin-123" },
+    });
+
+    const { result } = renderHook(() => useExecution());
+    const testCode = 'print(input("Name: "))';
+    const stdin = "héllo 世界\n";
+
+    await act(async () => {
+      result.current.run(testCode, pythonLang, undefined, stdin);
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/executions", {
+      language: "python",
+      files: [
+        { path: "main.py", contents: encodeBase64Utf8(testCode) },
+      ],
+      stdin: encodeBase64Utf8(stdin),
+    });
+
+    const output = "héllo 世界\n";
+    const outputBytes = new TextEncoder().encode(output);
+    const firstChunk = btoa(
+      String.fromCharCode(...outputBytes.slice(0, 2)),
+    );
+    const secondChunk = btoa(
+      String.fromCharCode(...outputBytes.slice(2)),
+    );
+
+    act(() => {
+      mockWsInstance!.onmessage!({
+        data: JSON.stringify({
+          type: EventType.STDOUT,
+          data: firstChunk,
+        }),
+      });
+      mockWsInstance!.onmessage!({
+        data: JSON.stringify({
+          type: EventType.STDOUT,
+          data: secondChunk,
+        }),
+      });
+    });
+
+    expect(result.current.stdout).toBe(output);
+  });
+
   it("handles cancellation", async () => {
     mockPost
       .mockResolvedValueOnce({ data: { id: "job-cancel-123" } })
@@ -145,6 +197,14 @@ describe("useExecution Hook Flow", () => {
     expect(calls[calls.length - 1][0]).toBe("/executions/job-cancel-123/cancel");
     expect(result.current.status).toBe("CANCELLED");
     expect(mockWsInstance!.close).toHaveBeenCalled();
+
+    act(() => {
+      mockWsInstance!.onmessage!({
+        data: JSON.stringify({ type: EventType.FINISHED }),
+      });
+    });
+
+    expect(result.current.status).toBe("CANCELLED");
   });
 
   it("handles API/WebSocket failures", async () => {
@@ -165,6 +225,52 @@ describe("useExecution Hook Flow", () => {
 
     expect(result.current.status).toBe("FAILED");
     errorSpy.mockRestore();
+  });
+
+  it("ignores a late WebSocket error after completion", async () => {
+    mockPost.mockResolvedValueOnce({
+      data: { id: "job-late-error-123" },
+    });
+
+    const { result } = renderHook(() => useExecution());
+
+    await act(async () => {
+      result.current.run("print('done')", pythonLang);
+    });
+
+    act(() => {
+      mockWsInstance!.onmessage!({
+        data: JSON.stringify({ type: EventType.FINISHED }),
+      });
+      mockWsInstance!.onerror!(new Error("late socket error"));
+    });
+
+    expect(result.current.status).toBe("COMPLETED");
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it("reconciles terminal state when the stream closes without FINISHED", async () => {
+    mockPost.mockResolvedValueOnce({
+      data: { id: "job-close-123" },
+    });
+    mockGet.mockResolvedValueOnce({
+      data: { id: "job-close-123", state: "COMPLETED" },
+    });
+
+    const { result } = renderHook(() => useExecution());
+
+    await act(async () => {
+      result.current.run("print('done')", pythonLang);
+    });
+
+    await act(async () => {
+      mockWsInstance!.onclose!();
+    });
+
+    await vi.waitFor(() => {
+      expect(result.current.status).toBe("COMPLETED");
+    });
+    expect(mockGet).toHaveBeenCalledWith("/executions/job-close-123");
   });
 
   it("successfully streams stdout and stderr separately", async () => {

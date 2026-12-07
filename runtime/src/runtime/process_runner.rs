@@ -8,8 +8,9 @@ use crate::{
     },
 };
 use std::{
-    io::Read,
-    os::unix::process::ExitStatusExt,
+    fs::File,
+    io::{Read, Write},
+    os::{fd::OwnedFd, unix::process::ExitStatusExt},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -44,6 +45,21 @@ pub struct NativeProcessRunner;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
+fn spawn_stdin_writer(stdin: Option<OwnedFd>, input: Vec<u8>) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let Some(fd) = stdin else {
+            return;
+        };
+
+        let mut file = File::from(fd);
+        if let Err(error) = file.write_all(&input)
+            && error.kind() != std::io::ErrorKind::BrokenPipe
+        {
+            warn!(%error, "Failed to write process stdin");
+        }
+    })
+}
+
 impl Default for NativeProcessRunner {
     fn default() -> Self {
         Self::new()
@@ -65,6 +81,7 @@ impl NativeProcessRunner {
         info!("cgroup:end");
 
         let mut process = launcher.launch(&command, &cgroup)?;
+        let stdin = process.stdin();
 
         let stdout = process
             .stdout()
@@ -79,6 +96,8 @@ impl NativeProcessRunner {
         let stdout_handle = spawn_reader(stdout, Stream::Stdout, pipeline.sender());
 
         let stderr_handle = spawn_reader(stderr, Stream::Stderr, pipeline.sender());
+
+        let stdin_handle = spawn_stdin_writer(stdin, command.stdin.clone());
 
         let start_time = Instant::now();
         let mut wall_timeout_occurred = false;
@@ -101,6 +120,7 @@ impl NativeProcessRunner {
         let total_wall_time = start_time.elapsed();
 
         // Drain standard streams
+        let _ = stdin_handle.join();
         let _ = stdout_handle.join();
         let _ = stderr_handle.join();
         let (stdout_data, stderr_data) = pipeline.finish()?.into_output();
@@ -168,6 +188,7 @@ impl NativeProcessRunner {
         info!("cgroup:end");
 
         let mut process = launcher.launch(&command, &cgroup)?;
+        let stdin = process.stdin();
 
         let _ = event_tx.send(ExecutionEvent::Started);
 
@@ -214,6 +235,8 @@ impl NativeProcessRunner {
                 let _ = tx_err.send(ExecutionEvent::Stderr(chunk));
             }
         });
+
+        let stdin_handle = spawn_stdin_writer(stdin, command.stdin.clone());
 
         // Drop the original internal sender so the receiver stops waiting when threads finish
         drop(internal_tx);
@@ -271,6 +294,7 @@ impl NativeProcessRunner {
         }
 
         // Drain standard streams
+        let _ = stdin_handle.join();
         let _ = stdout_handle.join();
         let _ = stderr_handle.join();
 
@@ -322,5 +346,38 @@ impl NativeProcessRunner {
                 peak_pids,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod stdin_writer_tests {
+    use super::spawn_stdin_writer;
+    use crate::runtime::unix::pipe;
+    use std::{fs::File, io::Read};
+
+    fn read_pipe(fd: std::os::fd::OwnedFd) -> String {
+        let mut output = String::new();
+        File::from(fd).read_to_string(&mut output).unwrap();
+        output
+    }
+
+    #[test]
+    fn writes_input_and_closes_pipe() {
+        let pipes = pipe().unwrap();
+        spawn_stdin_writer(Some(pipes.write), b"hello from stdin".to_vec())
+            .join()
+            .unwrap();
+
+        assert_eq!(read_pipe(pipes.read), "hello from stdin");
+    }
+
+    #[test]
+    fn closes_empty_pipe() {
+        let pipes = pipe().unwrap();
+        spawn_stdin_writer(Some(pipes.write), Vec::new())
+            .join()
+            .unwrap();
+
+        assert_eq!(read_pipe(pipes.read), "");
     }
 }
