@@ -52,12 +52,15 @@ pub fn python_job(id: &str, source: &str) -> ExecutionJob {
 }
 
 pub fn default_limits() -> ResourceLimits {
-    ResourceLimits::default()
+    let mut limits = ResourceLimits::default();
+    limits.wall_time = Duration::from_secs(30);
+    limits
 }
 
 pub fn cpu_limit(seconds: u64) -> ResourceLimits {
     let mut limits = default_limits();
     limits.cpu_time = Duration::from_secs(seconds);
+    limits.wall_time = Duration::from_secs(seconds + 5);
     limits
 }
 

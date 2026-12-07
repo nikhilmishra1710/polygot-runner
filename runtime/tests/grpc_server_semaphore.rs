@@ -138,5 +138,6 @@ fn create_test_request(language: Language) -> runtime_worker::worker::grpc_serve
         },
         files: vec![file],
         stdin: vec![],
+        limits: None,
     }
 }

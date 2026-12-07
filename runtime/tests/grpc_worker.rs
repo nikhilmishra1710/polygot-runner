@@ -51,6 +51,7 @@ async fn grpc_executes_job_end_to_end() {
             contents: b"print('Hello')".to_vec(),
         }],
         stdin: vec![],
+        limits: None,
     };
 
     let mut stream = client
@@ -108,6 +109,7 @@ async fn grpc_returns_execution_failure_without_killing_server() {
             contents: b"import sys\nsys.exit(1)".to_vec(),
         }],
         stdin: vec![],
+        limits: None,
     };
 
     let mut stream1 = client.execute(failing_request).await.unwrap().into_inner();
@@ -143,6 +145,7 @@ async fn grpc_returns_execution_failure_without_killing_server() {
             contents: b"print('Worker still alive')".to_vec(),
         }],
         stdin: vec![],
+        limits: None,
     };
 
     let mut stream2 = client
@@ -202,6 +205,7 @@ sys.stdout.flush()
             contents: script.as_bytes().to_vec(),
         }],
         stdin: vec![],
+        limits: None,
     };
 
     let mut stream = client.execute(request).await.unwrap().into_inner();
@@ -280,6 +284,7 @@ sys.stderr.flush()
                 contents: make_script("A").into_bytes(),
             }],
             stdin: vec![],
+            limits: None,
         };
         let mut stream = client1.execute(req).await.unwrap().into_inner();
         let mut stdout = Vec::new();
@@ -306,6 +311,7 @@ sys.stderr.flush()
                 contents: make_script("B").into_bytes(),
             }],
             stdin: vec![],
+            limits: None,
         };
         let mut stream = client2.execute(req).await.unwrap().into_inner();
         let mut stdout = Vec::new();
@@ -332,6 +338,7 @@ sys.stderr.flush()
                 contents: make_script("C").into_bytes(),
             }],
             stdin: vec![],
+            limits: None,
         };
         let mut stream = client3.execute(req).await.unwrap().into_inner();
         let mut stdout = Vec::new();
@@ -394,6 +401,7 @@ async fn grpc_cancellation_kills_process_and_frees_threads() {
                     contents: b"import time; time.sleep(10)".to_vec(),
                 }],
                 stdin: vec![],
+                limits: None,
             };
 
             // Start the execution stream
@@ -429,6 +437,7 @@ async fn grpc_cancellation_kills_process_and_frees_threads() {
             contents: b"print('I am free!')".to_vec(),
         }],
         stdin: vec![],
+        limits: None,
     };
 
     let future = async {
