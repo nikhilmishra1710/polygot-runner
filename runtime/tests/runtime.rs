@@ -115,8 +115,12 @@ hello()
 
 #[test]
 fn test_multi_file_cpp() {
+    let header_source = r#"
+void hello();
+"#;
     let file1_source = r#"
 #include <iostream>
+#include "file1.h"
 
 void hello() {
     std::cout << "Hello from file 1";
@@ -124,7 +128,7 @@ void hello() {
 "#;
     let source = r#"
 #include <iostream>
-#include "file1.cpp"
+#include "file1.h"
 
 int main() {
     std::cout << "Hello from main.cpp" << std::endl;
@@ -146,6 +150,10 @@ int main() {
             SourceFile {
                 path: "file1.cpp".into(),
                 contents: file1_source.as_bytes().to_vec(),
+            },
+            SourceFile {
+                path: "file1.h".into(),
+                contents: header_source.as_bytes().to_vec(),
             },
         ],
         stdin: Vec::new(),

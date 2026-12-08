@@ -13,15 +13,21 @@ use crate::common::{default_limits, execute_cpp};
 fn builds_cpp_command() {
     let request = ExecutionRequest {
         language: Language::Cpp,
-        files: vec![SourceFile {
-            path: "main.cpp".into(),
-            contents: b"#include<iostream>
+        files: vec![
+            SourceFile {
+                path: "main.cpp".into(),
+                contents: b"#include<iostream>
             int main() {
                 cout<<'Hello world';
                 return 0;
             }"
-            .to_vec(),
-        }],
+                .to_vec(),
+            },
+            SourceFile {
+                path: "helper.cpp".into(),
+                contents: b"int helper() { return 1; }".to_vec(),
+            },
+        ],
         stdin: Vec::new(),
         limits: ResourceLimits::default(),
     };
@@ -37,6 +43,7 @@ fn builds_cpp_command() {
         compile.executable.path,
         tools.tool(Tool::CppCompiler).clone().path
     );
+    assert_eq!(compile.args, vec!["main.cpp", "helper.cpp"]);
     assert_eq!(plan.execute.executable.path, PathBuf::from("./a.out"));
     assert!(plan.execute.args.is_empty());
 }

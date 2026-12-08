@@ -14,7 +14,8 @@ import {
 import type { ExecutionRequest } from "../types/execution";
 import { type Language } from "../types/language";
 import type { RunLimits } from "../types/limits";
-import { decodeBase64ToBytes, encodeBase64Utf8 } from "../lib/base64";
+import type { ProjectFile } from "../types/project";
+import { decodeBase64ToBytes, decodeBase64Utf8, encodeBase64Utf8 } from "../lib/base64";
 
 function toExecutionState(state: BackendExecutionState): ExecutionState {
   switch (state) {
@@ -41,7 +42,7 @@ export function useExecution() {
   const startingRef = useRef(false);
 
   const run = async (
-    code: string,
+    files: ProjectFile[],
     language: Language,
     limits?: RunLimits,
     stdin = "",
@@ -56,9 +57,10 @@ export function useExecution() {
     try {
       const requestPayload: ExecutionRequest = {
         language: language.id,
-        files: [
-          { path: language.fileName, contents: encodeBase64Utf8(code) },
-        ],
+        files: files.map((file) => ({
+          path: file.path,
+          contents: encodeBase64Utf8(file.contents),
+        })),
       };
       if (stdin) {
         requestPayload.stdin = encodeBase64Utf8(stdin);
@@ -87,7 +89,11 @@ export function useExecution() {
       const jobId = await createExecution(requestPayload);
       activeJobId.current = jobId;
       startingRef.current = false;
-      console.debug("execution:run:started", { jobId, language: language.id });
+      console.debug("execution:run:started", {
+        jobId,
+        language: language.id,
+        files: files.length,
+      });
 
       if (cancelRequestedRef.current) {
         try {
@@ -113,7 +119,23 @@ export function useExecution() {
       const reconcileTerminalState = async () => {
         try {
           const detail = await getExecution(jobId);
-          if (activeJobId.current !== jobId || finishedRef.current) return;
+          if (activeJobId.current !== jobId) return;
+          if (!detail) return;
+          if (detail.result) {
+            const finalStdout = detail.result.stdout
+              ? decodeBase64Utf8(detail.result.stdout)
+              : "";
+            const finalStderr = detail.result.stderr
+              ? decodeBase64Utf8(detail.result.stderr)
+              : "";
+            setStdout((prev) =>
+              finalStdout.length >= prev.length ? finalStdout : prev,
+            );
+            setStderr((prev) =>
+              finalStderr.length >= prev.length ? finalStderr : prev,
+            );
+          }
+          if (finishedRef.current) return;
           setStatus(toExecutionState(detail.state));
         } catch (err) {
           console.error("Failed to reconcile execution state:", err);
@@ -145,6 +167,7 @@ export function useExecution() {
             setStatus(
               cancelRequestedRef.current ? "CANCELLED" : "COMPLETED",
             );
+            void reconcileTerminalState();
           }
         },
         () => {

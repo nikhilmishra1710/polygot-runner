@@ -63,6 +63,8 @@ Execute code in a sandboxed environment.
 
 File contents and stdin are base64-encoded UTF-8 bytes. Stdin is optional and limited to 1 MiB. It is written before the process starts; the process receives EOF after the input is consumed.
 
+Requests may include up to 32 files, each up to 256 KiB, for a combined source limit of 1 MiB. The project must include `main.py` for Python or `main.cpp` for C++. C++ projects may add headers and additional `.cpp` translation units; every `.cpp` file is passed to the compiler.
+
 **Response:**
 
 ```json

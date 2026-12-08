@@ -72,6 +72,9 @@ const mockGet = vi.mocked(api.get) as ReturnType<typeof vi.fn>;
 
 describe("useExecution Hook Flow", () => {
   const pythonLang = SUPPORTED_LANGUAGES.find((l) => l.id === "python")!;
+  const pythonFiles = (code: string) => [
+    { path: pythonLang.fileName, contents: code },
+  ];
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -93,7 +96,7 @@ describe("useExecution Hook Flow", () => {
     const testCode = 'print("Integration Test")';
 
     await act(async () => {
-      result.current.run(testCode, pythonLang);
+      result.current.run(pythonFiles(testCode), pythonLang);
     });
 
     expect(mockPost).toHaveBeenCalledWith("/executions", {
@@ -140,7 +143,7 @@ describe("useExecution Hook Flow", () => {
     const stdin = "héllo 世界\n";
 
     await act(async () => {
-      result.current.run(testCode, pythonLang, undefined, stdin);
+      result.current.run(pythonFiles(testCode), pythonLang, undefined, stdin);
     });
 
     expect(mockPost).toHaveBeenCalledWith("/executions", {
@@ -186,7 +189,7 @@ describe("useExecution Hook Flow", () => {
     const { result } = renderHook(() => useExecution());
 
     await act(async () => {
-      result.current.run("while True: pass", pythonLang);
+      result.current.run(pythonFiles("while True: pass"), pythonLang);
     });
 
     await act(async () => {
@@ -216,7 +219,7 @@ describe("useExecution Hook Flow", () => {
     const { result } = renderHook(() => useExecution());
 
     await act(async () => {
-      result.current.run("print('fail')", pythonLang);
+      result.current.run(pythonFiles("print('fail')"), pythonLang);
     });
 
     act(() => {
@@ -235,7 +238,7 @@ describe("useExecution Hook Flow", () => {
     const { result } = renderHook(() => useExecution());
 
     await act(async () => {
-      result.current.run("print('done')", pythonLang);
+      result.current.run(pythonFiles("print('done')"), pythonLang);
     });
 
     act(() => {
@@ -246,7 +249,46 @@ describe("useExecution Hook Flow", () => {
     });
 
     expect(result.current.status).toBe("COMPLETED");
-    expect(mockGet).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(mockGet).toHaveBeenCalledWith("/executions/job-late-error-123");
+    });
+  });
+
+  it("hydrates missing output from the completed execution detail", async () => {
+    mockPost.mockResolvedValueOnce({
+      data: { id: "job-hydrate-123" },
+    });
+    mockGet.mockResolvedValueOnce({
+      data: {
+        id: "job-hydrate-123",
+        state: "COMPLETED",
+        result: {
+          exit_code: 0,
+          stdout: encodeBase64Utf8("Hello from detail\n"),
+          stderr: "",
+          duration_ms: 10,
+          memory_bytes: 1024,
+          timed_out: false,
+        },
+      },
+    });
+
+    const { result } = renderHook(() => useExecution());
+
+    await act(async () => {
+      result.current.run(pythonFiles("print('hello')"), pythonLang);
+    });
+
+    act(() => {
+      mockWsInstance!.onmessage!({
+        data: JSON.stringify({ type: EventType.FINISHED }),
+      });
+    });
+
+    await vi.waitFor(() => {
+      expect(result.current.stdout).toBe("Hello from detail\n");
+    });
+    expect(result.current.status).toBe("COMPLETED");
   });
 
   it("reconciles terminal state when the stream closes without FINISHED", async () => {
@@ -260,7 +302,7 @@ describe("useExecution Hook Flow", () => {
     const { result } = renderHook(() => useExecution());
 
     await act(async () => {
-      result.current.run("print('done')", pythonLang);
+      result.current.run(pythonFiles("print('done')"), pythonLang);
     });
 
     await act(async () => {
@@ -273,6 +315,30 @@ describe("useExecution Hook Flow", () => {
     expect(mockGet).toHaveBeenCalledWith("/executions/job-close-123");
   });
 
+  it("sends every project file", async () => {
+    mockPost.mockResolvedValueOnce({
+      data: { id: "job-multi-123" },
+    });
+
+    const { result } = renderHook(() => useExecution());
+    const files = [
+      { path: "main.py", contents: "from helper import value" },
+      { path: "helper.py", contents: "value = 42" },
+    ];
+
+    await act(async () => {
+      result.current.run(files, pythonLang);
+    });
+
+    expect(mockPost).toHaveBeenCalledWith("/executions", {
+      language: "python",
+      files: files.map((file) => ({
+        path: file.path,
+        contents: encodeBase64Utf8(file.contents),
+      })),
+    });
+  });
+
   it("successfully streams stdout and stderr separately", async () => {
     mockPost.mockResolvedValueOnce({
       data: { id: "job-123" },
@@ -281,7 +347,7 @@ describe("useExecution Hook Flow", () => {
     const { result } = renderHook(() => useExecution());
 
     await act(async () => {
-      result.current.run("test code", pythonLang);
+      result.current.run(pythonFiles("test code"), pythonLang);
     });
 
     act(() => {

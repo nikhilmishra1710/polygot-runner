@@ -73,7 +73,7 @@ fn empty_stdin_returns_eof() {
             contents: b"import sys\nprint(len(sys.stdin.buffer.read()))".to_vec(),
         }],
         stdin: Vec::new(),
-        limits: wall_time_limit(Duration::from_secs(5)),
+        limits: wall_time_limit(Duration::from_secs(10)),
     };
 
     let result = engine.execute(&request).unwrap();

@@ -2,8 +2,19 @@ import { useState, useCallback, useEffect, useMemo } from "react";
 import { Group, Panel, Separator as PanelSeparator } from "react-resizable-panels";
 import { useExecution } from "../hooks/useExecution";
 import { useAuth } from "../hooks/useAuth";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { type Language, SUPPORTED_LANGUAGES } from "../types/language";
+import { type IdePreloadState, type Project } from "../types/project";
+import {
+  addProjectFile,
+  createProject,
+  deleteProjectFile,
+  projectFromPreload,
+  renameProjectFile,
+  selectProjectFile,
+  updateProjectFileContents,
+  validateProjectFiles,
+} from "../lib/projectFiles";
 import { type RunLimits, DEFAULT_RUN_LIMITS } from "../types/limits";
 import Header from "../components/Header";
 import LanguageRail from "../components/LanguageRail";
@@ -13,32 +24,97 @@ import StatusBar from "../components/StatusBar";
 import CommandPalette, { type PaletteAction } from "../components/CommandPalette";
 
 export default function IDE() {
-  const [selectedLanguage, setSelectedLanguage] = useState<Language>(
-    SUPPORTED_LANGUAGES[0],
-  );
-  const [code, setCode] = useState(selectedLanguage.starter_boilerplate);
-  const [stdin, setStdin] = useState("");
+  const location = useLocation();
+  const preload = (location.state as IdePreloadState | null) ?? {};
+  const [project, setProject] = useState<Project>(() => {
+    const loaded = projectFromPreload(SUPPORTED_LANGUAGES, preload);
+    if (loaded) return loaded.project;
+    const language =
+      SUPPORTED_LANGUAGES.find((lang) => lang.id === preload.preloadLanguage) ??
+      SUPPORTED_LANGUAGES[0];
+    return createProject(language);
+  });
+  const [stdin, setStdin] = useState(() => preload.preloadStdin ?? "");
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>("output");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [projectError, setProjectError] = useState<string | null>(null);
   const [runLimits, setRunLimits] = useState<RunLimits>({
     ...DEFAULT_RUN_LIMITS,
   });
 
+  const selectedLanguage = useMemo(
+    () =>
+      SUPPORTED_LANGUAGES.find((lang) => lang.id === project.languageId) ??
+      SUPPORTED_LANGUAGES[0],
+    [project.languageId],
+  );
   const { status, stdout, stderr, run, cancel, clear } = useExecution();
   const { logout } = useAuth();
   const navigate = useNavigate();
   const running = status === "RUNNING";
 
   const handleLanguageChange = useCallback((lang: Language) => {
-    setSelectedLanguage(lang);
-    setCode(lang.starter_boilerplate);
+    setProject(createProject(lang));
+    setProjectError(null);
   }, []);
+
+  const handleSelectFile = useCallback((path: string) => {
+    setProject((current) => selectProjectFile(current, path));
+  }, []);
+
+  const handleEditorChange = useCallback((path: string, value: string) => {
+    setProject((current) => updateProjectFileContents(current, path, value));
+    setProjectError(null);
+  }, []);
+
+  const handleAddFile = useCallback(
+    (path: string): string | null => {
+      const result = addProjectFile(project, path);
+      if (!result.project) return result.error ?? "Unable to add file";
+      setProject(result.project);
+      setProjectError(null);
+      return null;
+    },
+    [project],
+  );
+
+  const handleRenameFile = useCallback(
+    (path: string, newPath: string): string | null => {
+      const result = renameProjectFile(project, path, newPath);
+      if (!result.project) return result.error ?? "Unable to rename file";
+      setProject(result.project);
+      setProjectError(null);
+      return null;
+    },
+    [project],
+  );
+
+  const handleDeleteFile = useCallback(
+    (path: string): string | null => {
+      const result = deleteProjectFile(project, path);
+      if (!result.project) {
+        const message = result.error ?? "Unable to delete file";
+        setProjectError(message);
+        return message;
+      }
+      setProject(result.project);
+      setProjectError(null);
+      return null;
+    },
+    [project],
+  );
 
   const handleRun = useCallback(() => {
     if (running) return;
     setConsoleTab("output");
-    run(code, selectedLanguage, runLimits, stdin);
-  }, [running, run, code, selectedLanguage, runLimits, stdin]);
+    const validationError = validateProjectFiles(project.files);
+    if (validationError) {
+      setProjectError(validationError);
+      return;
+    }
+    setProjectError(null);
+    run(project.files, selectedLanguage, runLimits, stdin);
+  }, [running, run, project.files, selectedLanguage, runLimits, stdin]);
 
   const handleHistory = useCallback(() => {
     navigate("/history");
@@ -98,18 +174,24 @@ export default function IDE() {
         <Group className="h-full">
           <Panel defaultSize={220} minSize={180} maxSize={320}>
             <LanguageRail
-              languages={SUPPORTED_LANGUAGES}
-              selectedLanguage={selectedLanguage}
-              onLanguageChange={handleLanguageChange}
+              files={project.files}
+              entryPath={project.entryPath}
+              activePath={project.activePath}
+              onSelectFile={handleSelectFile}
+              onAddFile={handleAddFile}
+              onRenameFile={handleRenameFile}
+              onDeleteFile={handleDeleteFile}
+              error={projectError}
               disabled={running}
             />
           </Panel>
           <PanelSeparator className="w-[3px] bg-g-line transition-colors hover:bg-accent" />
           <Panel defaultSize={500} minSize={300}>
             <Editor
-              code={code}
+              files={project.files}
+              activePath={project.activePath}
               monacoLanguage={selectedLanguage.monacoLanguage}
-              onChange={setCode}
+              onChange={handleEditorChange}
               disabled={running}
             />
           </Panel>

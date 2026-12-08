@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    pool: "threads",
     exclude: ["node_modules", "dist", "e2e/**"],
     //   setupFiles: "./tests/setup.ts", // Optional: for global jest-dom matchers if needed later
   },

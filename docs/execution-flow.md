@@ -43,6 +43,7 @@ This document describes the step-by-step execution flow of user code through the
 ### 1. Request Submission
 - User submits code via Web IDE or REST API (`POST /v1/executions`)
 - Request includes: language, source files, stdin
+- The request must include the language entry file (`main.py` or `main.cpp`)
 - API authenticates the session cookie, then creates a job in the `Created` state
 
 ### 2. Worker Assignment
@@ -70,6 +71,7 @@ This document describes the step-by-step execution flow of user code through the
 
 ### 6. Compilation (If Needed)
 - For compiled languages (C++), the compiler runs in the same sandboxed environment
+- Every `.cpp` file in the workspace is compiled and linked together
 - Compilation errors are captured and returned immediately
 
 ### 7. Execution

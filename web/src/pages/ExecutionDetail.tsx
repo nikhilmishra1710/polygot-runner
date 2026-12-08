@@ -3,9 +3,10 @@ import { useNavigate, useParams, useLocation } from "react-router-dom";
 import { Button } from "../components/ui/Button";
 import { Badge } from "../components/ui/Badge";
 import { cn } from "../components/ui/cn";
-import { connectExecutionStream, type ExecutionDetail, EventType } from "../api/execution";
+import { connectExecutionStream, type ExecutionDetail as ExecutionDetailResponse, EventType } from "../api/execution";
 import type { BackendExecutionState } from "../types/execution";
 import { DEFAULT_LIMITS } from "../types/limits";
+import { decodeBase64ToBytes, decodeBase64Utf8 } from "../lib/base64";
 
 const STATE_CONFIG: Record<BackendExecutionState, { badge: string }> = {
   CREATED: { badge: "bg-gray-600 text-white border-gray-600/30" },
@@ -34,20 +35,12 @@ function truncateId(id: string, len = 12): string {
   return id.length > len ? id.slice(0, len) + "..." : id;
 }
 
-function decodeBase64(str: string): string {
-  try {
-    return atob(str);
-  } catch {
-    return str;
-  }
-}
-
 export default function ExecutionDetail() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const [detail, setDetail] = useState<ExecutionDetail | null>(
-    (location.state as { detail?: ExecutionDetail })?.detail ?? null
+  const [detail, setDetail] = useState<ExecutionDetailResponse | null>(
+    (location.state as { detail?: ExecutionDetailResponse })?.detail ?? null
   );
   const [loading, setLoading] = useState(!detail);
   const [error, setError] = useState<string | null>(null);
@@ -78,14 +71,22 @@ export default function ExecutionDetail() {
 
   useEffect(() => {
     if (!detail || !id) return;
+    const stdoutDecoder = new TextDecoder();
+    const stderrDecoder = new TextDecoder();
 
     wsRef.current = connectExecutionStream(
       id,
       (msg) => {
         if (msg.type === EventType.STDOUT && msg.data) {
-          setStdout((prev) => prev + decodeBase64(msg.data!));
+          const text = stdoutDecoder.decode(decodeBase64ToBytes(msg.data), {
+            stream: true,
+          });
+          if (text) setStdout((prev) => prev + text);
         } else if (msg.type === EventType.STDERR && msg.data) {
-          setStderr((prev) => prev + decodeBase64(msg.data!));
+          const text = stderrDecoder.decode(decodeBase64ToBytes(msg.data), {
+            stream: true,
+          });
+          if (text) setStderr((prev) => prev + text);
         }
       },
       () => {},
@@ -99,12 +100,16 @@ export default function ExecutionDetail() {
 
   const handleRerun = () => {
     if (!detail) return;
-    const firstFile = detail.request?.files?.[0];
+    const preloadFiles = (detail.request?.files ?? []).map((file) => ({
+      path: file.path,
+      contents: file.contents ? decodeBase64Utf8(file.contents) : "",
+    }));
+    const preloadLanguage = detail.request?.language ?? detail.language;
+    const preloadStdin = detail.request?.stdin
+      ? decodeBase64Utf8(detail.request.stdin)
+      : "";
     navigate("/ide", {
-      state: {
-        preloadCode: firstFile?.contents ? atob(firstFile.contents) : "",
-        preloadLanguage: detail.request?.language ?? detail.language,
-      },
+      state: { preloadFiles, preloadLanguage, preloadStdin },
     });
   };
 
@@ -140,7 +145,7 @@ export default function ExecutionDetail() {
   const files = (detail.request?.files ?? []).map(
     (f: { path: string; contents: string }) => ({
       path: f.path,
-      content: f.contents ? atob(f.contents) : "",
+      content: f.contents ? decodeBase64Utf8(f.contents) : "",
     }),
   );
 

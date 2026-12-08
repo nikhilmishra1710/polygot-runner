@@ -34,6 +34,69 @@ func baseRequest() *pb.ExecuteRequest {
 	}
 }
 
+func TestValidateRequiresEntryFile(t *testing.T) {
+	cases := []struct {
+		name     string
+		language string
+		paths    []string
+		want     string
+	}{
+		{
+			name:     "python missing main",
+			language: "python",
+			paths:    []string{"helper.py"},
+			want:     "main.py",
+		},
+		{
+			name:     "cpp missing main",
+			language: "cpp",
+			paths:    []string{"helper.cpp", "helper.h"},
+			want:     "main.cpp",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &pb.ExecuteRequest{Language: tc.language}
+			for _, path := range tc.paths {
+				req.Files = append(req.Files, &pb.SourceFile{Path: path, Contents: []byte("x")})
+			}
+			err := ValidateExecutionRequestWithPolicy(req, testLimitPolicy)
+			if err == nil || !strings.Contains(err.Error(), "required entry file") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected missing entry error for %s, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestValidateRejectsDuplicatePaths(t *testing.T) {
+	req := &pb.ExecuteRequest{
+		Language: "python",
+		Files: []*pb.SourceFile{
+			{Path: "main.py", Contents: []byte("print(1)")},
+			{Path: "main.py", Contents: []byte("print(2)")},
+		},
+	}
+	err := ValidateExecutionRequestWithPolicy(req, testLimitPolicy)
+	if err == nil || !strings.Contains(err.Error(), "duplicate file path") {
+		t.Fatalf("expected duplicate path error, got %v", err)
+	}
+}
+
+func TestValidateMultiFileRequest(t *testing.T) {
+	req := &pb.ExecuteRequest{
+		Language: "cpp",
+		Files: []*pb.SourceFile{
+			{Path: "main.cpp", Contents: []byte("int main() { return 0; }")},
+			{Path: "helper.cpp", Contents: []byte("int helper() { return 1; }")},
+			{Path: "helper.h", Contents: []byte("int helper();")},
+		},
+	}
+	if err := ValidateExecutionRequestWithPolicy(req, testLimitPolicy); err != nil {
+		t.Fatalf("valid multi-file request rejected: %v", err)
+	}
+}
+
 func TestValidateStdinSize(t *testing.T) {
 	cases := []struct {
 		name    string

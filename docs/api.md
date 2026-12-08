@@ -103,6 +103,9 @@ Submit code for execution.
 - `language`: `"python"` or `"cpp"`
 - `files`: array of `{path, contents}` where `contents` is **base64-encoded**
 - `stdin`: base64-encoded stdin (optional)
+- Python projects must include `main.py`; C++ projects must include `main.cpp`.
+- Limits: 1–32 files, 256 KiB per file, 1 MiB total source, and 1 MiB stdin.
+- C++ compiles every `.cpp` file in the request, so headers and multiple translation units are supported.
 
 **Responses:**
 - `202` — `{"id": "job-uuid"}` (job accepted, running async)

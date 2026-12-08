@@ -1,4 +1,4 @@
-use tracing::debug;
+use tracing::{debug, info};
 
 use std::path::PathBuf;
 
@@ -29,10 +29,23 @@ impl LanguageRuntime for CppRuntime {
         workspace: &Workspace,
     ) -> Result<ExecutionPlan, WorkerError> {
         debug!(compiler = ?self.compiler.path, "cpp:prepare (compile + execute)");
+        let sources: Vec<String> = request
+            .files
+            .iter()
+            .filter(|file| {
+                file.path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("cpp"))
+            })
+            .map(|file| file.path.to_string_lossy().into_owned())
+            .collect();
+        info!(count = request.files.len(), ?request.files, "Original C++ sources");
+        info!(count = sources.len(), ?sources, "filtered C++ sources");
         Ok(ExecutionPlan {
             compile: Some(RuntimeCommand {
                 executable: self.compiler.clone(),
-                args: vec!["main.cpp".to_string()],
+                args: sources,
                 working_directory: workspace.path().to_path_buf(),
                 stdin: Vec::new(),
                 limits: request.limits.clone(),

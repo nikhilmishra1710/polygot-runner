@@ -100,15 +100,34 @@ func ValidateExecutionRequestWithPolicy(req *pb.ExecuteRequest, policy LimitPoli
 	if len(files) > maxFiles {
 		return fmt.Errorf("too many files: %d (max %d)", len(files), maxFiles)
 	}
+	entryFile := ""
+	switch req.GetLanguage() {
+	case "python":
+		entryFile = "main.py"
+	case "cpp":
+		entryFile = "main.cpp"
+	}
+	seenPaths := make(map[string]struct{}, len(files))
+	hasEntry := false
 	var totalSource int64
 	for _, f := range files {
 		if err := validateFile(f); err != nil {
 			return err
 		}
+		if _, exists := seenPaths[f.GetPath()]; exists {
+			return fmt.Errorf("duplicate file path: %q", f.GetPath())
+		}
+		seenPaths[f.GetPath()] = struct{}{}
+		if f.GetPath() == entryFile {
+			hasEntry = true
+		}
 		totalSource += int64(len(f.GetContents()))
 		if int64(len(f.GetContents())) > maxSourcePerFile {
 			return fmt.Errorf("file %q too large: %d bytes (max %d)", f.GetPath(), len(f.GetContents()), maxSourcePerFile)
 		}
+	}
+	if !hasEntry {
+		return fmt.Errorf("required entry file is missing: %s", entryFile)
 	}
 	if totalSource > maxTotalSource {
 		return fmt.Errorf("total source too large: %d bytes (max %d)", totalSource, maxTotalSource)
