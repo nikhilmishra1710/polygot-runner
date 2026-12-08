@@ -208,16 +208,13 @@ impl SeccompFilter {
             if let Ok(syscall) = ScmpSyscall::from_name(syscall_name) {
                 // Add the rule allowing this specific syscall
                 ctx.add_rule(ScmpAction::Allow, syscall).map_err(|e| {
-                    io::Error::other(
-                        format!("Failed to add {}: {}", syscall_name, e),
-                    )
+                    io::Error::other(format!("Failed to add {}: {}", syscall_name, e))
                 })?;
             }
         }
 
         // Load the filter into the kernel
-        ctx.load()
-            .map_err(|e| io::Error::other(e.to_string()))?;
+        ctx.load().map_err(|e| io::Error::other(e.to_string()))?;
 
         Ok(())
     }

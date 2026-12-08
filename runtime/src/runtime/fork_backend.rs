@@ -20,36 +20,31 @@ impl ProcessBackend for ForkBackend {
         cgroup: &ExecutionCgroup,
     ) -> Result<RunningProcess, WorkerError> {
         debug!("Launching process with fork_backend");
-        
-        let stdin_pipe = pipe()
-            .map_err(|e| {
-                error!("Failed to create stdin pipe: {}", e);
-                WorkerError::from(e)
-            })?;
+
+        let stdin_pipe = pipe().map_err(|e| {
+            error!("Failed to create stdin pipe: {}", e);
+            WorkerError::from(e)
+        })?;
         debug!("Stdin pipe created");
-        let stdout_pipe = pipe()
-            .map_err(|e| {
-                error!("Failed to create stdout pipe: {}", e);
-                WorkerError::from(e)
-            })?;
+        let stdout_pipe = pipe().map_err(|e| {
+            error!("Failed to create stdout pipe: {}", e);
+            WorkerError::from(e)
+        })?;
         debug!("Stdout pipe created");
-        let stderr_pipe = pipe()
-            .map_err(|e| {
-                error!("Failed to create stderr pipe: {}", e);
-                WorkerError::from(e)
-            })?;
+        let stderr_pipe = pipe().map_err(|e| {
+            error!("Failed to create stderr pipe: {}", e);
+            WorkerError::from(e)
+        })?;
         debug!("Stderr pipe created");
-        let parent_pipe = pipe()
-            .map_err(|e| {
-                error!("Failed to create parent pipe: {}", e);
-                WorkerError::from(e)
-            })?;
+        let parent_pipe = pipe().map_err(|e| {
+            error!("Failed to create parent pipe: {}", e);
+            WorkerError::from(e)
+        })?;
         debug!("Parent pipe created");
-        let child_pipe = pipe()
-            .map_err(|e| {
-                error!("Failed to create child pipe: {}", e);
-                WorkerError::from(e)
-            })?;
+        let child_pipe = pipe().map_err(|e| {
+            error!("Failed to create child pipe: {}", e);
+            WorkerError::from(e)
+        })?;
         debug!("Child pipe created");
 
         let parent_coordinator = ParentCoordinator::new(parent_pipe.read, child_pipe.write)
@@ -58,8 +53,8 @@ impl ProcessBackend for ForkBackend {
                 WorkerError::from(e)
             })?;
         debug!("Parent coordinator created");
-        let child_coodinator = ChildCoordinator::new(child_pipe.read, parent_pipe.write)
-            .map_err(|e| {
+        let child_coodinator =
+            ChildCoordinator::new(child_pipe.read, parent_pipe.write).map_err(|e| {
                 error!("Failed to create child coordinator: {}", e);
                 WorkerError::from(e)
             })?;
@@ -74,7 +69,9 @@ impl ProcessBackend for ForkBackend {
             }
 
             0 => {
-                debug!("In first child process (PID: {})", unsafe { libc::getpid() });
+                debug!("In first child process (PID: {})", unsafe {
+                    libc::getpid()
+                });
                 if let Err(e) = cgroup.attach(0) {
                     error!("Child failed to attach to cgroup: {}", e);
                     std::process::exit(1);
@@ -148,7 +145,9 @@ impl ProcessBackend for ForkBackend {
                     }
                     0 => {
                         // We are now PID 1 inside the new PID namespace!
-                        debug!("In second grandchild process (PID: {})", unsafe { libc::getpid() });
+                        debug!("In second grandchild process (PID: {})", unsafe {
+                            libc::getpid()
+                        });
                         // mount_proc() will now succeed.
                         unsafe {
                             // Tell the Linux kernel: "If my parent (the Middle Child) dies, kill me immediately with SIGKILL."
@@ -158,12 +157,12 @@ impl ProcessBackend for ForkBackend {
                         debug!("Set parent death signal");
 
                         debug!("Running init process");
-                            InitProcess::run(
-                                command,
-                                stdin_pipe.read,
-                                stdout_pipe.write,
-                                stderr_pipe.write,
-                            );
+                        InitProcess::run(
+                            command,
+                            stdin_pipe.read,
+                            stdout_pipe.write,
+                            stderr_pipe.write,
+                        );
                     }
                     pid => {
                         debug!(
@@ -196,7 +195,11 @@ impl ProcessBackend for ForkBackend {
             }
 
             pid => {
-                debug!("In parent process (PID: {}) waiting for child {}", unsafe { libc::getpid() }, pid);
+                debug!(
+                    "In parent process (PID: {}) waiting for child {}",
+                    unsafe { libc::getpid() },
+                    pid
+                );
                 close(stdin_pipe.read);
                 close(stdout_pipe.write);
                 close(stderr_pipe.write);

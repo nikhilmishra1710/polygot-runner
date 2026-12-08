@@ -2,8 +2,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use tokio::sync::mpsc as tokio_mpsc;
 use tokio::sync::Semaphore;
+use tokio::sync::mpsc as tokio_mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status};
 
@@ -56,7 +56,11 @@ impl ExecutionService for GrpcWorkerServer {
     ) -> Result<Response<Self::ExecuteStream>, Status> {
         // Acquire semaphore permit before starting work
         // This provides backpressure when max_concurrent is reached
-        let permit = self.semaphore.clone().acquire_owned().await
+        let permit = self
+            .semaphore
+            .clone()
+            .acquire_owned()
+            .await
             .map_err(|_| Status::resource_exhausted("worker at capacity"))?;
 
         let req = request.into_inner();

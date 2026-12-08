@@ -1,8 +1,4 @@
-use std::sync::{
-    Arc,
-    atomic::AtomicBool,
-    mpsc::SyncSender,
-};
+use std::sync::{Arc, atomic::AtomicBool, mpsc::SyncSender};
 
 use tracing::{debug, info, warn};
 

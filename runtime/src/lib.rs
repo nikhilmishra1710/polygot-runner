@@ -6,13 +6,13 @@ pub mod error;
 pub mod job;
 pub mod language;
 pub mod model;
+pub mod protocol;
 pub mod runtime;
 pub mod sandbox;
 pub mod seccomp;
 pub mod toolchain;
 pub mod worker;
 pub mod workspace;
-pub mod protocol;
 
 pub fn add(left: u64, right: u64) -> u64 {
     left + right

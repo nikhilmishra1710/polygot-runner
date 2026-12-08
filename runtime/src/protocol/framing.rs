@@ -1,19 +1,12 @@
 use std::io::{self, Read, Write};
 use tracing::{debug, error};
 
-pub fn write_frame<W: Write>(
-    writer: &mut W,
-    payload: &[u8],
-) -> io::Result<()> {
+pub fn write_frame<W: Write>(writer: &mut W, payload: &[u8]) -> io::Result<()> {
     debug!("Writing frame with payload length: {}", payload.len());
-    let len = u32::try_from(payload.len())
-        .map_err(|e| {
-            error!("Failed to convert payload length to u32: {}", e);
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "payload too large",
-            )
-        })?;
+    let len = u32::try_from(payload.len()).map_err(|e| {
+        error!("Failed to convert payload length to u32: {}", e);
+        io::Error::new(io::ErrorKind::InvalidInput, "payload too large")
+    })?;
 
     debug!("Writing frame length: {}", len);
     if let Err(e) = writer.write_all(&len.to_be_bytes()) {
@@ -34,9 +27,7 @@ pub fn write_frame<W: Write>(
     Ok(())
 }
 
-pub fn read_frame<R: Read>(
-    reader: &mut R,
-) -> io::Result<Vec<u8>> {
+pub fn read_frame<R: Read>(reader: &mut R) -> io::Result<Vec<u8>> {
     debug!("Reading frame length");
     let mut length = [0u8; 4];
 

@@ -23,7 +23,9 @@ impl ResourceLimits {
         self.cpu_time = self
             .cpu_time
             .clamp(Duration::from_millis(100), Duration::from_secs(300));
-        self.memory_bytes = self.memory_bytes.clamp(16 * 1024 * 1024, 2 * 1024 * 1024 * 1024);
+        self.memory_bytes = self
+            .memory_bytes
+            .clamp(16 * 1024 * 1024, 2 * 1024 * 1024 * 1024);
         self.pids_max = self.pids_max.clamp(1, 1024);
         self.max_file_size = self.max_file_size.clamp(1024, 256 * 1024 * 1024);
         self.max_open_files = self.max_open_files.clamp(16, 4096);

@@ -6,7 +6,7 @@ mod common;
 
 use runtime_worker::{
     job::{ExecutionJob, JobId},
-    protocol::{receive, send, WorkerRequest, WorkerResponse},
+    protocol::{WorkerRequest, WorkerResponse, receive, send},
 };
 
 // The exact JSON the Go UnixWorkerClient sends for an Execute request.

@@ -1,6 +1,6 @@
 use std::io::{self, Read, Write};
 
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 use tracing::{debug, error};
 
 use super::framing::{read_frame, write_frame};

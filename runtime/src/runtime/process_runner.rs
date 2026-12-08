@@ -33,9 +33,10 @@ pub fn is_cgroup_oom(cgroup_path: &Path) -> bool {
             // Line format: "oom_kill 1"
             if line.starts_with("oom_kill")
                 && let Some(count_str) = line.split_whitespace().nth(1)
-                    && let Ok(count) = count_str.parse::<u64>() {
-                        return count > 0;
-                    }
+                && let Ok(count) = count_str.parse::<u64>()
+            {
+                return count > 0;
+            }
         }
     }
     false

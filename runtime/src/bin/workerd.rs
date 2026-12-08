@@ -54,7 +54,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|v| v.parse().ok())
         .unwrap_or_else(num_cpus::get);
 
-    info!("Starting Worker gRPC Server on {} (max_concurrent={})", addr, max_concurrent);
+    info!(
+        "Starting Worker gRPC Server on {} (max_concurrent={})",
+        addr, max_concurrent
+    );
 
     let worker = Worker::new(); // Ensure your Worker struct implements Clone
     let grpc_server = GrpcWorkerServer::new(worker, max_concurrent);

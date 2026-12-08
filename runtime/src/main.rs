@@ -1,8 +1,6 @@
 use clap::{Parser, ValueEnum};
 use runtime_worker::engine::ExecutionEngine;
-use runtime_worker::model::{
-    ExecutionRequest, Language, ResourceLimits, SourceFile,
-};
+use runtime_worker::model::{ExecutionRequest, Language, ResourceLimits, SourceFile};
 use std::fs::File;
 use std::io::prelude::*;
 use std::process;
