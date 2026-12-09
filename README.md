@@ -36,25 +36,43 @@ Long-term goals include:
 
 ## High-Level Architecture
 
-```
-   React Web IDE
-        │  HTTP (REST) + WebSocket
-        ▼
-   Go API Gateway  (auth, job lifecycle, Postgres, WS fan-out)
-        │  gRPC (proto/execution.proto)
-        ▼
-   Rust Worker(s)  (workerd, owns the execution lifecycle)
-        │
-        ▼
-   Linux Sandbox Runtime  (namespaces + cgroups v2 + seccomp + pivot_root)
-        │
-        ▼
-   Compile & Execute
+```mermaid
+flowchart LR
+    BROWSER["React Web IDE<br/>Monaco · history · live output"]
+
+    subgraph API["Go API gateway · control plane"]
+        HTTP["HTTP + WebSocket<br/>auth · executions · streaming"]
+        ORCH["Scheduler + broker<br/>leases · retries · fan-out"]
+        STORE["ExecutionStore<br/>durable state + events"]
+        QUEUE["ExecutionQueue<br/>FIFO + leases"]
+    end
+
+    PG[("PostgreSQL")]
+    REDIS[("Redis")]
+
+    subgraph RUNTIME["Rust worker · data plane"]
+        GRPC["gRPC workerd<br/>:50051"]
+        ENGINE["Execution engine<br/>workspace · language plan"]
+        SANDBOX["Linux sandbox<br/>namespaces · cgroups v2 · seccomp"]
+    end
+
+    BROWSER -->|"REST + WebSocket"| HTTP
+    HTTP --> ORCH
+    ORCH --> STORE
+    ORCH --> QUEUE
+    STORE <--> PG
+    QUEUE <--> REDIS
+    ORCH -->|"gRPC Execute stream"| GRPC
+    GRPC --> ENGINE
+    ENGINE --> SANDBOX
 ```
 
-The Rust worker owns the execution lifecycle.
+PostgreSQL is the source of truth for execution state and events. Redis only
+provides queue ordering, delayed retries, and leases. The API never executes
+user code; the Rust worker owns the execution lifecycle.
 
-The API layer never directly executes user code.
+For the full system, backend, runtime, and sandbox diagrams, see
+[`docs/architecture.md`](docs/architecture.md).
 
 ---
 
@@ -83,7 +101,7 @@ Completed:
 * Repository structure, Rust worker crate, library + CLI layout, CI, module boundaries
 * Execution engine, workspace management, process runner
 * Language runtimes for Python and C++
-* Linux sandbox: user/mount/PID/UTS/IPC/network namespaces, cgroups v2, seccomp, pivot_root
+* Linux sandbox: user/mount/PID namespaces, cgroups v2, seccomp, pivot_root (UTS/IPC/network on the roadmap)
 * Go API gateway: signup/login/verify, execution create/get/stream/cancel, Postgres + in-memory stores
 * React web IDE: Monaco editor, language rail, live output panel, auth gating
 * Redis-backed FIFO execution queue with leases, retries, recovery, queued

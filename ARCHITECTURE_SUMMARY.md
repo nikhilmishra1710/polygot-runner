@@ -1,92 +1,82 @@
-# Polyglot Execution Platform - Architecture Summary
+# Polyglot Execution Platform — Architecture Summary
 
-## Current Implementation Status (as of 2026-12-05)
+A one-screen orientation. Detailed diagrams live in [`docs/architecture.md`](docs/architecture.md); complexity data lives in [`docs/analysis/complexity.md`](docs/analysis/complexity.md).
 
-### COMPLETED COMPONENTS
+## System at a Glance
 
-#### Runtime Worker (`runtime/`)
-- **Execution Engine** (`runtime/src/engine/`): Coordinates workspace creation, language selection, sandbox setup, compilation/execution, and result collection
-- **Workspace Management** (`runtime/src/workspace/`): Creates isolated temporary directories for each execution
-- **Language Runtimes** (`runtime/src/language/`):
-  - PythonRuntime: Handles Python script preparation and execution
-  - CppRuntime: Handles C++ compilation (g++) and execution (./a.out)
-- **Sandbox Implementation** (`runtime/src/runtime/`):
-  - **Namespaces**: User, Mount, PID, UTS, IPC, Network isolation
-  - **Resource Control**: cgroups v2 for memory, pids, CPU limits
-  - **Syscall Filtering**: seccomp with an allowlist of safe syscalls
-  - **Filesystem Isolation**: pivot_root, read-only system binds, tmpfs for /tmp, writable /workspace
-  - **Process Model**: Double-fork pattern (PID 1 reaper + PID 2 payload) for proper PID namespace initialization
-  - **Privilege Dropping**: User namespace maps to an unprivileged UID/GID on host
-- **Toolchain Abstraction** (`runtime/src/toolchain/`): Locates and manages compilers/interpreters
-- **gRPC Worker Server** (`runtime/src/bin/workerd.rs`): tonic server on `:50051`
-- **Testing Suite**: Unit and integration tests for all components
+```mermaid
+flowchart LR
+    WEB["React Web IDE"]
 
-#### Go API Gateway (`api/`)
-- **Authentication**: Signup/login/verify with bcrypt + SHA-256-hashed session tokens in HttpOnly cookies
-- **Execution Lifecycle**: Create, get, list, cancel endpoints
-- **WebSocket Streaming**: Cursor-based replay + fan-out to multiple browser tabs
-- **Persistence**: Interchangeable Postgres and in-memory stores with a strict terminal-state state machine
-- **gRPC Client**: Bridges HTTP/WebSocket clients to the Rust worker
+    subgraph API["Go API gateway"]
+        HTTP["HTTP + WebSocket"]
+        SCHED["Scheduler<br/>leases · retries · recovery"]
+        STORE["ExecutionStore"]
+        QUEUE["ExecutionQueue"]
+    end
 
-#### Web IDE (`web/`)
-- **Monaco Editor** with resizable panels (language rail, editor, output)
-- **Auth Gating**: Login/signup routes + protected `/ide`
-- **Live Output**: WebSocket-driven stdout/stderr streaming
+    PG[("PostgreSQL")]
+    REDIS[("Redis")]
 
-### DOCUMENTATION
+    subgraph WORKER["Rust workerd"]
+        GRPC["gRPC :50051"]
+        ENGINE["Execution engine"]
+        SANDBOX["Linux sandbox"]
+    end
 
-#### Core Documentation
-- `README.md`: Overview, architecture, build/test/run for all tiers
-- `docs/architecture.md`: High-level architecture with component diagrams
-- `docs/development.md`: Build, test, and development workflow
-- `docs/roadmap.md`: Phase tracking (0-7 COMPLETED) + remaining work
-- `docs/execution-flow.md`: Step-by-step execution lifecycle with error handling
-
-#### Decision Records (`docs/decisions/`)
-- `0001-runtime-language.md`: Language runtime separation via trait interface
-- `0002-sandbox-approach.md`: Linux primitives vs Docker container approach
-- `0003-execution-engine-design.md`: Modular execution engine architecture
-- `0004-process-model.md`: Double-fork pattern for sandbox initialization
-- `0005-resource-limits.md`: cgroups v2 resource limiting strategy
-- `0006-language-selection.md`: Rust selection for memory safety and performance
-- `0007-compilation-execution-separation.md`: Separate sandboxed compilation/execution phases
-
-### PLANNED COMPONENTS (Future Work)
-
-#### Phase 7: Job Queue System (COMPLETED)
-- Redis-backed FIFO queue with in-memory development fallback
-- Durable execution state, leases, retries, recovery, and cancellation
-- Priority scheduling remains deferred
-- Dead letter handling remains deferred; exhausted jobs are marked `FAILED`
-
-#### Phase 8: Distributed Workers
-- Worker registration and discovery
-- Load balancing and horizontal scaling
-- Fault tolerance and failure detection
-
-#### Phase 9: Log Persistence & Archival
-- Structured log formats (JSON, etc.)
-- Log persistence and archival
-
-#### Phase 10: Production Readiness
-- Prometheus metrics endpoint
-- Health checks and monitoring
-- Persistent storage for artifacts and caches
-- Execution caching for frequently used dependencies
-
-### REPOSITORY STRUCTURE
-
-```
-api/            Go API gateway (IMPLEMENTED)
-runtime/        Rust execution engine + sandbox (IMPLEMENTED)
-web/            React + TypeScript web IDE (IMPLEMENTED)
-proto/          Shared gRPC contract
-deployment/     Docker & Docker Compose manifests
-docs/           Design documents (UPDATED)
-scripts/        Development scripts
+    WEB -->|"REST + WebSocket"| HTTP
+    HTTP --> SCHED
+    SCHED --> STORE
+    SCHED --> QUEUE
+    STORE <--> PG
+    QUEUE <--> REDIS
+    SCHED -->|"gRPC"| GRPC
+    GRPC --> ENGINE --> SANDBOX
 ```
 
-### BUILD AND TEST
+The Go API is the control plane (auth, durable execution records, queueing, WebSocket fan-out). The Rust worker is the data plane and is the only component that prepares, compiles, or executes user code. PostgreSQL is the source of truth; Redis only orders/leases work.
+
+## Status
+
+**Phase 7 — Redis-backed FIFO execution queue: COMPLETE.**
+
+Implemented:
+
+- Rust worker: execution engine, ephemeral workspaces, Python/C++ runtimes, sandboxed process runner, gRPC server (`runtime/`).
+- Go API: authentication, execution create/get/list/cancel, cursor-replayed WebSocket streaming, Postgres and in-memory stores, FIFO queue with leases/retries/recovery (`api/`).
+- Web IDE: Monaco editor, language rail, live output, history, configurable limits (`web/`).
+- Queue: Redis as production backend with atomic Lua scripts; in-memory fallback only when `REDIS_ADDR` is unset. Priority scheduling and dead-letter handling are deferred.
+
+Current isolation actually enforced by the launch path:
+
+- User, mount, and PID namespaces (PID namespace uses a double fork: PID 1 reaper + PID 2 payload).
+- `pivot_root` with read-only system binds, tmpfs `/tmp`, writable `/workspace`.
+- cgroups v2 `memory.max` and `pids.max`; OOM classification.
+- `RLIMIT_CPU`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`, wall-clock timeout.
+- seccomp allowlist, `PR_SET_NO_NEW_PRIVS`, `PR_SET_PDEATHSIG`, process-group cleanup.
+- UTS, IPC, and network namespaces are **not currently wired**; they remain roadmap work.
+
+## Documentation Index
+
+| Document | Contents |
+| --- | --- |
+| [`docs/architecture.md`](docs/architecture.md) | System context, lifecycle sequence, state machine, backend components, scheduler path, runtime pipeline, sandbox launch path, deployment topology |
+| [`docs/execution-flow.md`](docs/execution-flow.md) | Step-by-step execution lifecycle and failure handling |
+| [`docs/configuration.md`](docs/configuration.md) | Environment variables and queue tuning |
+| [`docs/api.md`](docs/api.md) | REST and WebSocket contract |
+| [`docs/operations.md`](docs/operations.md) | Deployment, health, and recovery |
+| [`docs/analysis/complexity.md`](docs/analysis/complexity.md) | Trailmark-generated high-complexity worklist |
+| [`docs/decisions/`](docs/decisions/) | Architecture decision records |
+| [`docs/roadmap.md`](docs/roadmap.md) | Phase breakdown and remaining work |
+
+## Next Phases
+
+- **Phase 8:** distributed workers, registration/discovery, load balancing, failure detection.
+- **Phase 9:** log persistence and archival.
+- **Phase 10:** production metrics, monitoring, artifact/cache persistence, execution caching.
+- **Queue follow-ups:** priority scheduling, distributed capacity-aware dispatch, dead-letter handling, and the remaining namespace isolation (UTS/IPC/network).
+
+## Build and Test
 
 ```bash
 # Runtime worker
@@ -94,38 +84,11 @@ cd runtime && cargo build && cargo test
 cd runtime && cargo fmt --check && cargo clippy -- -D warnings
 
 # API gateway
-cd api && go build ./... && go test ./...
+cd api && go build ./... && go test -race ./...
 
 # Web IDE
-cd web && npm run build && npm test
+cd web && npm install && npm test && npm run build
 
 # Full stack
-docker-compose up
+docker compose up
 ```
-
-### CURRENT CAPABILITIES
-
-The platform can currently:
-1. Accept execution requests via CLI, HTTP, or WebSocket
-2. Authenticate users with session cookies
-3. Create isolated workspaces using Linux namespaces
-4. Apply resource limits via cgroups v2
-5. Enforce security policies via seccomp and user namespaces
-6. Prepare and execute Python scripts
-7. Compile and execute C++ programs
-8. Capture stdout, stderr, exit codes, and resource usage
-9. Stream output live to multiple browser tabs
-10. Properly clean up all sandbox resources after execution
-11. Handle both successful executions and various failure modes (timeouts, OOM, cancellation, compilation errors)
-
-### SECURITY FEATURES IMPLEMENTED
-
-- **Process Isolation**: PID namespace separates process trees (double-fork, PID 1 reaper)
-- **Filesystem Isolation**: Mount namespace with pivot_root prevents host filesystem access
-- **Network Isolation**: Network namespace provides an isolated network stack
-- **Privilege Separation**: User namespace maps to an unprivileged UID/GID on host
-- **Resource Limits**: cgroups v2 constrains memory, pids, CPU
-- **Syscall Filtering**: seccomp allowlist blocks dangerous syscalls
-- **Cleanup Guarantees**: cgroup `Drop` + `PR_SET_PDEATHSIG` tear down all resources after execution
-
-The platform is ready for the next phases of development, beginning with distributed workers (Phase 8).

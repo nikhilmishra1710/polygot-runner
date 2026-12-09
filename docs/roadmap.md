@@ -42,15 +42,16 @@ Linux namespaces.
 * Network namespace
 * User namespace
 
-**Status: COMPLETED**
+**Status: PARTIALLY COMPLETE**
 - Implemented in `runtime/src/runtime/` with:
   * User namespace support
   * Mount namespace with pivot_root
   * PID namespace with double-fork pattern
+- Deferred:
   * UTS namespace (hostname)
   * IPC namespace
   * Network namespace
-  * cgroups v2 for resource isolation
+- cgroups v2 resource isolation is covered in Phase 3.
 
 ---
 
@@ -65,9 +66,9 @@ Resource isolation.
 * Timeouts
 
 **Status: COMPLETED**
-- Resource limits applied via cgroups v2 in `runtime/src/runtime/limits.rs`
-- Wall time, CPU time, memory, pids, file size, and open file limits enforced
-- Timeout handling in `runtime/src/runtime/process_runner.rs`
+- Memory and pids limits applied via cgroups v2 in `runtime/src/cgroup/`
+- CPU time, file size, and open file limits applied via `setrlimit` in `runtime/src/runtime/limits.rs`
+- Wall-clock timeout handling in `runtime/src/runtime/process_runner.rs`
 
 ---
 
@@ -99,13 +100,13 @@ Security hardening.
 * read-only filesystem
 * no network
 
-**Status: COMPLETED**
-- seccomp filtering implemented in `runtime/src/runtime/seccomp.rs`
+**Status: PARTIALLY COMPLETE**
+- seccomp filtering implemented in `runtime/src/seccomp/`
   * Whitelists essential syscalls
   * Blocks dangerous syscalls (execve at wrong times, ptrace, etc.)
-- Capability dropping implemented via user namespace (running as non-root inside sandbox)
-- Read-only filesystem considerations (can be enhanced)
-- Network isolation via network namespace (no external access)
+- Privilege reduction via user namespace and `PR_SET_NO_NEW_PRIVS`
+- Read-only system binds via `pivot_root`
+- Network isolation via network namespace is still pending
 
 ---
 

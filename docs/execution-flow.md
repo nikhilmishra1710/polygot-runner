@@ -69,14 +69,16 @@ This document describes the step-by-step execution flow of user code through the
 
 ### 5. Sandbox Setup
 - LanguageRuntime prepares an ExecutionPlan
-- Sandbox isolation applied:
+- Sandbox isolation currently applied:
   - User namespace (privilege separation)
   - Mount namespace (filesystem isolation via pivot_root)
   - PID namespace (process tree isolation, double-fork)
-  - Network namespace (network isolation)
-  - IPC / UTS namespaces
-  - cgroups v2 (memory, pids, CPU limits)
-  - Seccomp (syscall allowlist)
+  - cgroups v2 (memory and pids limits)
+  - `RLIMIT_CPU`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`, and a wall-clock timeout
+  - Seccomp (syscall allowlist) with `PR_SET_NO_NEW_PRIVS`
+
+UTS, IPC, and network namespaces are not wired into the current launch path
+and remain roadmap work. See [`architecture.md`](architecture.md#current-isolation-matrix).
 
 ### 6. Compilation (If Needed)
 - For compiled languages (C++), the compiler runs in the same sandboxed environment
