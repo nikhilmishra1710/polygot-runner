@@ -337,8 +337,9 @@ flowchart TB
     PID -->|"grandchild becomes PID 1"| PDEATH["PR_SET_PDEATHSIG"]
     PDEATH --> INIT["InitProcess.run<br/>PID 1 reaper + PID 2 payload"]
     INIT --> ROOTFS["RootFilesystem.setup/enter<br/>read-only binds · tmpfs · /workspace<br/>pivot_root · /proc · /dev"]
-    ROOTFS --> LIMITS["setrlimit CPU/file/open<br/>PR_SET_NO_NEW_PRIVS"]
-    LIMITS --> SEC["install seccomp allowlist"]
+    ROOTFS --> CAPS["drop capabilities + lock securebits"]
+    CAPS --> LIMITS["setrlimit CPU/file/open<br/>PR_SET_NO_NEW_PRIVS"]
+    LIMITS --> SEC["install seccomp profile<br/>(compile vs execute)"]
     SEC --> EXEC["execv interpreter or compiler"]
     F1 -->|"parent"| MAP["write uid_map + gid_map"]
     MAP --> WAIT["stream stdout/stderr<br/>waitpid · wall-clock timeout"]
@@ -362,15 +363,17 @@ This matrix reflects what the current launch path actually enforces. It is inten
 | CPU time limit | Implemented | `RLIMIT_CPU` via `setrlimit` (reported as `CpuLimit`); `cpu.max` helper exists but is not currently wired |
 | File/open limits | Implemented | `RLIMIT_FSIZE`, `RLIMIT_NOFILE` |
 | Wall-clock timeout | Implemented | Process runner kills the process group after the configured wall time |
-| Syscall filtering | Implemented | seccomp allowlist with kill-on-violation default |
+| Syscall filtering | Implemented | seccomp profile split (compile vs execute) with kill-on-violation default; `clone` filtered to block namespace flags; `clone3` returns `ENOSYS`; dangerous syscalls (`mount`, `umount2`, `pivot_root`, `chroot`, `unshare`, `setns`, `memfd_create`) removed from execute profile |
 | Privilege escalation guard | Implemented | `PR_SET_NO_NEW_PRIVS` |
 | Orphan protection | Implemented | `PR_SET_PDEATHSIG` in the namespace init and payload |
 | UTS namespace | Implemented | `unshare(CLONE_NEWUTS)`; sandbox hostname set to `sandbox` |
 | IPC namespace | Implemented | `unshare(CLONE_NEWIPC)`; System V and POSIX IPC objects are namespace-scoped |
 | Network namespace | Implemented | `unshare(CLONE_NEWNET)`; only loopback exists and is brought up. No worker, Docker, or external routes are inherited |
 | Worker network containment | Implemented | The worker joins only a dedicated internal `worker` network. The API is the only peer; Postgres and Redis remain on `backend` |
+| Capability reduction | Implemented | Bounding, permitted, effective, inheritable, and ambient sets zeroed; `SECBIT_NOROOT|SECBIT_NOROOT_LOCKED` set |
+| Securebits lock | Implemented | `PR_SET_SECUREBITS` with `SECBIT_NOROOT|SECBIT_NOROOT_LOCKED` before `PR_SET_NO_NEW_PRIVS` |
 
-The network namespace is enforced by the launch path and covered by integration tests. The worker container still needs cgroup delegation and capability reduction; those are separate Phase 5 hardening items.
+The network namespace, capability reduction, and seccomp profile split are enforced by the launch path and covered by integration tests. The worker container still needs cgroup delegation; that is a separate Phase 3 hardening item.
 
 ## 5. Deployment Topology
 

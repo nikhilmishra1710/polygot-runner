@@ -6,6 +6,7 @@ use runtime_worker::{
     engine::ExecutionEngine,
     model::{ExecutionRequest, Language, SourceFile, TerminationReason},
     runtime::{NativeProcessRunner, RuntimeCommand},
+    seccomp::SeccompProfile,
     toolchain::Executable,
 };
 use tempfile::tempdir;
@@ -26,8 +27,8 @@ fn runs_python_program() {
             args: vec!["main.py".to_string()],
             working_directory: dir.path().to_path_buf(),
             stdin: Vec::new(),
-
             limits: wall_time_limit(Duration::from_secs(2)),
+            seccomp_profile: SeccompProfile::Execute,
         })
         .unwrap();
 
@@ -60,6 +61,7 @@ print(data.upper(), end="")"#,
             working_directory: dir.path().to_path_buf(),
             stdin: b"hello from stdin\n".to_vec(),
             limits: wall_time_limit(Duration::from_secs(2)),
+            seccomp_profile: SeccompProfile::Execute,
         })
         .unwrap();
 

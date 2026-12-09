@@ -1,3 +1,3 @@
 mod filter;
 
-pub use filter::SeccompFilter;
+pub use filter::{SeccompFilter, SeccompProfile};

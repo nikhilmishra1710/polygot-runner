@@ -54,7 +54,9 @@ Current isolation actually enforced by the launch path:
 - `pivot_root` with read-only system binds, tmpfs `/tmp`, writable `/workspace`.
 - cgroups v2 `memory.max` and `pids.max`; OOM classification.
 - `RLIMIT_CPU`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`, wall-clock timeout.
-- seccomp allowlist, `PR_SET_NO_NEW_PRIVS`, `PR_SET_PDEATHSIG`, process-group cleanup.
+- seccomp profile split (compile vs execute) with kill-on-violation default; `clone` filtered to block namespace flags; `clone3` returns `ENOSYS`; dangerous syscalls (`mount`, `umount2`, `pivot_root`, `chroot`, `unshare`, `setns`, `memfd_create`) removed from execute profile.
+- `PR_SET_NO_NEW_PRIVS`, `PR_SET_PDEATHSIG`, process-group cleanup.
+- Capability reduction: bounding, permitted, effective, inheritable, and ambient sets zeroed; `SECBIT_NOROOT|SECBIT_NOROOT_LOCKED` set before `PR_SET_NO_NEW_PRIVS`.
 - Compose places the worker on a dedicated internal network shared only with the API; Postgres and Redis are not reachable from the worker.
 
 ## Documentation Index
@@ -76,7 +78,7 @@ Current isolation actually enforced by the launch path:
 - **Phase 9:** log persistence and archival.
 - **Phase 10:** production metrics, monitoring, artifact/cache persistence, execution caching.
 - **Queue follow-ups:** priority scheduling, distributed capacity-aware dispatch, and dead-letter handling.
-- **Security follow-ups:** worker privilege/cgroup delegation, capability reduction, gRPC authentication/TLS, and API hardening.
+- **Security follow-ups:** worker privilege/cgroup delegation, gRPC authentication/TLS, and API hardening.
 
 ## Build and Test
 

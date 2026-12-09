@@ -6,6 +6,7 @@ use crate::{
     error::WorkerError,
     model::{ExecutionPlan, ExecutionRequest},
     runtime::RuntimeCommand,
+    seccomp::SeccompProfile,
     toolchain::Executable,
     workspace::Workspace,
 };
@@ -49,6 +50,7 @@ impl LanguageRuntime for CppRuntime {
                 working_directory: workspace.path().to_path_buf(),
                 stdin: Vec::new(),
                 limits: request.limits.clone(),
+                seccomp_profile: SeccompProfile::Compile,
             }),
             execute: RuntimeCommand {
                 executable: Executable {
@@ -58,6 +60,7 @@ impl LanguageRuntime for CppRuntime {
                 working_directory: workspace.path().to_path_buf(),
                 stdin: request.stdin.clone(),
                 limits: request.limits.clone(),
+                seccomp_profile: SeccompProfile::Execute,
             },
         })
     }

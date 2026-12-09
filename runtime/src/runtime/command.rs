@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{model::ResourceLimits, toolchain::Executable};
+use crate::{model::ResourceLimits, seccomp::SeccompProfile, toolchain::Executable};
 
 #[derive(Debug)]
 pub struct RuntimeCommand {
@@ -9,4 +9,5 @@ pub struct RuntimeCommand {
     pub working_directory: PathBuf,
     pub stdin: Vec<u8>,
     pub limits: ResourceLimits,
+    pub seccomp_profile: SeccompProfile,
 }

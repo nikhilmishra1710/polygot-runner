@@ -78,7 +78,9 @@ This document describes the step-by-step execution flow of user code through the
   - Network namespace with only loopback; no worker or external routes
   - cgroups v2 (memory and pids limits)
   - `RLIMIT_CPU`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`, and a wall-clock timeout
-  - Seccomp (syscall allowlist) with `PR_SET_NO_NEW_PRIVS`
+  - Seccomp profile split (compile vs execute) with kill-on-violation default; `clone` filtered to block namespace flags; `clone3` returns `ENOSYS`; dangerous syscalls (`mount`, `umount2`, `pivot_root`, `chroot`, `unshare`, `setns`, `memfd_create`) removed from execute profile.
+  - `PR_SET_NO_NEW_PRIVS`, `PR_SET_PDEATHSIG`
+  - Capability reduction: bounding, permitted, effective, inheritable, and ambient sets zeroed; `SECBIT_NOROOT|SECBIT_NOROOT_LOCKED` set before `PR_SET_NO_NEW_PRIVS`
 
 See [`architecture.md`](architecture.md#current-isolation-matrix) for the full
 isolation matrix and the remaining hardening work.

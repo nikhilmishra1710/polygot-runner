@@ -72,6 +72,8 @@ impl<'a> ChildBootstrap<'a> {
         configure_child(&self.command.limits)?;
         std::env::set_current_dir("/")?;
 
+        drop_capabilities()?;
+
         unsafe {
             // This tells the kernel: "This process and its children can NEVER gain new privileges"
             // (e.g., via setuid binaries). Seccomp requires this.
@@ -82,7 +84,7 @@ impl<'a> ChildBootstrap<'a> {
         }
 
         // 4. Install Seccomp Filter
-        if let Err(e) = SeccompFilter::install() {
+        if let Err(e) = SeccompFilter::install(self.command.seccomp_profile) {
             eprintln!("Fatal: Failed to install seccomp filter: {}", e);
             std::process::exit(1);
         }
@@ -118,6 +120,78 @@ impl<'a> ChildBootstrap<'a> {
 fn redirect(fd: &OwnedFd, target: libc::c_int) -> io::Result<()> {
     let rc = unsafe { libc::dup2(fd.as_raw_fd(), target) };
 
+    if rc == -1 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(())
+}
+
+fn drop_capabilities() -> io::Result<()> {
+    // 1. Lock down securebits: prevent setuid from granting capabilities.
+    //    SECBIT_NOROOT | SECBIT_NOROOT_LOCKED
+    let securebits = (libc::SECBIT_NOROOT | libc::SECBIT_NOROOT_LOCKED) as libc::c_ulong;
+    if unsafe { libc::prctl(libc::PR_SET_SECUREBITS, securebits, 0, 0, 0) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+
+    // 2. Drop all capabilities from the bounding set.
+    //    Loop over all possible capability numbers (0..=63). Stop at EINVAL.
+    for cap in 0..=63 {
+        let rc = unsafe { libc::prctl(libc::PR_CAPBSET_DROP, cap as libc::c_ulong, 0, 0, 0) };
+        if rc == -1 {
+            let err = io::Error::last_os_error();
+            if err.raw_os_error() != Some(libc::EINVAL) {
+                return Err(err);
+            }
+            // EINVAL means the capability number is invalid (past CAP_LAST_CAP). Stop.
+            break;
+        }
+    }
+
+    // 3. Clear all ambient capabilities.
+    if unsafe {
+        libc::prctl(
+            libc::PR_CAP_AMBIENT,
+            libc::PR_CAP_AMBIENT_CLEAR_ALL as libc::c_ulong,
+            0,
+            0,
+            0,
+        )
+    } == -1
+    {
+        let err = io::Error::last_os_error();
+        // PR_CAP_AMBIENT_CLEAR_ALL may return EINVAL on older kernels; ignore.
+        if err.raw_os_error() != Some(libc::EINVAL) {
+            return Err(err);
+        }
+    }
+
+    // 4. Zero out the effective, permitted, and inheritable sets via capset.
+    //    Use version 3 (two 32-bit words = 64 capabilities).
+    #[repr(C)]
+    struct CapHeader {
+        version: u32,
+        pid: i32,
+    }
+    #[repr(C)]
+    #[derive(Default, Clone, Copy)]
+    struct CapData {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+
+    const LINUX_CAPABILITY_VERSION_3: u32 = 0x20080522;
+
+    let header = CapHeader {
+        version: LINUX_CAPABILITY_VERSION_3,
+        pid: 0, // 0 means current thread
+    };
+    let data = [CapData::default(); 2];
+
+    // syscall(SYS_capset, &header, &data)
+    let rc = unsafe { libc::syscall(libc::SYS_capset, &header as *const CapHeader, data.as_ptr()) };
     if rc == -1 {
         return Err(io::Error::last_os_error());
     }

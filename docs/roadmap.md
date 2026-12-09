@@ -100,15 +100,18 @@ Security hardening.
 * read-only filesystem
 * no network
 
-**Status: PARTIALLY COMPLETE**
-- seccomp filtering implemented in `runtime/src/seccomp/`
-  * Whitelists essential syscalls
-  * Blocks dangerous syscalls (execve at wrong times, ptrace, etc.)
+**Status: COMPLETE**
+- seccomp profile split (compile vs execute) implemented in `runtime/src/seccomp/`
+  * Compile profile allows additional syscalls (`memfd_create`, `sched_setaffinity`, `sched_setscheduler`)
+  * Execute profile removes dangerous syscalls (`mount`, `umount2`, `pivot_root`, `chroot`, `unshare`, `setns`, `memfd_create`)
+  * `clone` filtered to block namespace creation flags; `clone3` returns `ENOSYS`
+- Capability dropping implemented in `runtime/src/runtime/child_bootstrap.rs`
+  * Bounding, permitted, effective, inheritable, and ambient sets zeroed
+  * `SECBIT_NOROOT|SECBIT_NOROOT_LOCKED` set via `PR_SET_SECUREBITS`
 - Privilege reduction via user namespace and `PR_SET_NO_NEW_PRIVS`
 - Read-only system binds via `pivot_root`
 - Network isolation via a loopback-only network namespace
-- Remaining work: capability dropping, worker cgroup delegation, and removing the
-  worker's privileged Docker configuration
+- Remaining work: worker cgroup delegation, and removing the worker's privileged Docker configuration
 
 ---
 
