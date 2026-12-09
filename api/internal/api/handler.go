@@ -20,10 +20,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
-}
-
 type streamEventView struct {
 	Type        int32         `json:"type"`
 	Data        []byte        `json:"data,omitempty"`
@@ -46,6 +42,7 @@ type Handler struct {
 	sessionStore SessionStore
 	cookieSecure bool
 	cookieMaxAge int
+	upgrader     websocket.Upgrader
 }
 
 func NewHandler(wc pb.ExecutionServiceClient, manager *ExecutionManager, us UserStore, ss SessionStore) *Handler {
@@ -63,6 +60,10 @@ func NewHandlerWithScheduler(wc pb.ExecutionServiceClient, manager *ExecutionMan
 			cookieMaxAge = parsed
 		}
 	}
+	allowedOrigin := os.Getenv("CORS_ORIGIN")
+	if allowedOrigin == "" {
+		allowedOrigin = "http://localhost:5173"
+	}
 	return &Handler{
 		workerClient: wc,
 		manager:      manager,
@@ -71,7 +72,21 @@ func NewHandlerWithScheduler(wc pb.ExecutionServiceClient, manager *ExecutionMan
 		sessionStore: ss,
 		cookieSecure: cookieSecure,
 		cookieMaxAge: cookieMaxAge,
+		upgrader: websocket.Upgrader{
+			CheckOrigin: func(r *http.Request) bool {
+				return originAllowed(r, allowedOrigin)
+			},
+		},
 	}
+}
+
+func originAllowed(r *http.Request, allowedOrigin string) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+
+	return origin == allowedOrigin
 }
 
 // POST /v1/executions
@@ -229,7 +244,7 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 
-	conn, err := upgrader.Upgrade(w, r, nil)
+	conn, err := h.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("execution:stream:upgrade-failed job_id=%s err=%v", id, err)
 		return

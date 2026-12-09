@@ -49,12 +49,13 @@ Implemented:
 
 Current isolation actually enforced by the launch path:
 
-- User, mount, and PID namespaces (PID namespace uses a double fork: PID 1 reaper + PID 2 payload).
+- User, mount, PID, UTS, IPC, and network namespaces (PID namespace uses a double fork: PID 1 reaper + PID 2 payload).
+- Sandbox hostname is `sandbox`; the network namespace contains only a loopback interface.
 - `pivot_root` with read-only system binds, tmpfs `/tmp`, writable `/workspace`.
 - cgroups v2 `memory.max` and `pids.max`; OOM classification.
 - `RLIMIT_CPU`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`, wall-clock timeout.
 - seccomp allowlist, `PR_SET_NO_NEW_PRIVS`, `PR_SET_PDEATHSIG`, process-group cleanup.
-- UTS, IPC, and network namespaces are **not currently wired**; they remain roadmap work.
+- Compose places the worker on a dedicated internal network shared only with the API; Postgres and Redis are not reachable from the worker.
 
 ## Documentation Index
 
@@ -74,7 +75,8 @@ Current isolation actually enforced by the launch path:
 - **Phase 8:** distributed workers, registration/discovery, load balancing, failure detection.
 - **Phase 9:** log persistence and archival.
 - **Phase 10:** production metrics, monitoring, artifact/cache persistence, execution caching.
-- **Queue follow-ups:** priority scheduling, distributed capacity-aware dispatch, dead-letter handling, and the remaining namespace isolation (UTS/IPC/network).
+- **Queue follow-ups:** priority scheduling, distributed capacity-aware dispatch, and dead-letter handling.
+- **Security follow-ups:** worker privilege/cgroup delegation, capability reduction, gRPC authentication/TLS, and API hardening.
 
 ## Build and Test
 

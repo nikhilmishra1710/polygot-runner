@@ -23,7 +23,7 @@ Complete list of configurable knobs across all components.
 | `QUEUE_RETRY_BACKOFF` | `2s` | No | Delay before retrying an unstarted job |
 | `QUEUE_REAPER_INTERVAL` | `10s` | No | How often expired leases are reclaimed |
 | `QUEUE_SWEEP_INTERVAL` | `30s` | No | How often DB queued/running rows are reconciled with Redis |
-| `CORS_ORIGIN` | `http://localhost:5173` | No | CORS `Access-Control-Allow-Origin` for web |
+| `CORS_ORIGIN` | `http://localhost:5173` | No | Allowed CORS origin and WebSocket `Origin` for the web app |
 | `COOKIE_SECURE` | `false` | No | Set `true` behind HTTPS (required for production) |
 | `COOKIE_MAX_AGE` | `86400` | No | Session cookie TTL in seconds (default 24h) |
 | `DB_MAX_CONNS` | `10` | No | Maximum Postgres pool connections |
@@ -87,8 +87,9 @@ production configuration.
 | `API_PORT` | `8080` | API HTTP (host → container 8080) |
 | `WEB_PORT` | `5173` | Web dev server (host → container 5173) |
 
-Postgres and the worker are only reachable on the internal `backend` network; they
-are not published to the host by Compose.
+Postgres and Redis are only reachable on the internal `backend` network. The
+worker is only reachable on the internal `worker` network, whose only other peer
+is the API. None are published to the host by Compose.
 
 ---
 

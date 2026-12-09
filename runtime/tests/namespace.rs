@@ -132,6 +132,73 @@ print(zombies)
 }
 
 #[test]
+fn uts_ipc_and_network_namespaces_are_isolated() {
+    let source = r#"
+import os
+
+for name in ("uts", "ipc", "net"):
+    print(name, os.readlink(f"/proc/self/ns/{name}"))
+"#;
+
+    let result = execute_python(source, open_file_limit(8));
+    assert_eq!(result.termination, TerminationReason::ExitCode(0));
+
+    let stdout = String::from_utf8(result.output.stdout).unwrap();
+
+    for line in stdout.lines() {
+        let (name, child_ns) = line.split_once(' ').unwrap();
+        let host_ns = std::fs::read_link(format!("/proc/self/ns/{name}")).unwrap();
+
+        assert_ne!(child_ns, host_ns.to_string_lossy());
+    }
+}
+
+#[test]
+fn sandbox_hostname_is_isolated() {
+    let source = r#"
+import socket
+
+print(socket.gethostname())
+"#;
+
+    let result = execute_python(source, open_file_limit(8));
+    assert_eq!(result.termination, TerminationReason::ExitCode(0));
+
+    let stdout = String::from_utf8(result.output.stdout).unwrap();
+    assert_eq!(stdout.trim(), "sandbox");
+}
+
+#[test]
+fn loopback_is_up_and_external_egress_is_blocked() {
+    let source = r#"
+import socket
+
+listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+listener.bind(("127.0.0.1", 0))
+listener.listen(1)
+port = listener.getsockname()[1]
+
+with socket.create_connection(("127.0.0.1", port), timeout=1):
+    print("loopback-ok")
+
+listener.close()
+
+try:
+    socket.create_connection(("1.1.1.1", 80), timeout=1)
+except OSError:
+    print("egress-blocked")
+else:
+    print("egress-open")
+"#;
+
+    let result = execute_python(source, open_file_limit(8));
+    assert_eq!(result.termination, TerminationReason::ExitCode(0));
+
+    let stdout = String::from_utf8(result.output.stdout).unwrap();
+    assert_eq!(stdout.trim(), "loopback-ok\negress-blocked");
+}
+
+#[test]
 fn signal_forwarding() {
     let source = r#"
 import signal

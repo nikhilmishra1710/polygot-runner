@@ -50,7 +50,7 @@ Key variables:
 | **Postgres** | `POSTGRES_DB` | `ide_runtime` | |
 | **API** | `DATABASE_URL` | *(derived)* | Auto-composed from postgres vars in `.env.example` |
 | **API** | `WORKER_ADDR` | `worker:50051` | Internal docker DNS name |
-| **API** | `CORS_ORIGIN` | `http://localhost:5173` | Change for prod domain |
+| **API** | `CORS_ORIGIN` | `http://localhost:5173` | Change for prod domain; also gates WebSocket origins |
 | **API** | `COOKIE_SECURE` | `false` | **Must be `true` behind HTTPS** |
 | **API** | `COOKIE_MAX_AGE` | `86400` | Session TTL seconds |
 | **Worker** | `RUST_LOG` | `info` | `debug` for verbose |
@@ -66,15 +66,16 @@ Key variables:
 Internet → nginx:80/443 (TLS termination)
     ├── / → static files (web/dist)
     └── /v1/ → api:8080 (internal)
-                ├── worker:50051 (backend network)
-                └── postgres:5432 (backend network)
+                ├── worker:50051 (worker network)
+                ├── postgres:5432 (backend network)
+                └── redis:6379 (backend network)
 ```
 
 ### Files
 
 | File | Purpose |
 |------|---------|
-| `docker-compose.prod.yml` | Production stack (nginx + api + worker + postgres) |
+| `docker-compose.prod.yml` | Production stack (nginx + api + worker + postgres + redis) |
 | `deployment/docker/nginx.conf` | Reverse proxy + static file serving + rate limiting |
 | `.env.prod.example` | Production env template |
 | `docker-compose.yml` | **Dev only** (exposes ports, no nginx) |

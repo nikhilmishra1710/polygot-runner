@@ -52,7 +52,7 @@ flowchart LR
 
 - The browser and all execution input are untrusted.
 - The API is trusted for orchestration but is deliberately kept out of the execution path.
-- The worker is the privileged component. In Compose it runs with `privileged: true`, `cgroup: host`, and a writable host cgroup mount.
+- The worker is the privileged component. In Compose it runs with `privileged: true`, `cgroup: host`, and a writable host cgroup mount. It joins only the internal `worker` network, so it has no direct path to Postgres or Redis.
 - PostgreSQL is the source of truth for execution state and events. Redis only owns queue ordering, delayed retries, and leases. Losing Redis must not lose durable job state.
 
 ## 2. Execution Lifecycle
@@ -331,7 +331,8 @@ flowchart TB
     F1 -->|"child"| ATTACH["cgroup.attach(0) + setpgid"]
     ATTACH --> USER["unshare(CLONE_NEWUSER)"]
     USER --> SIGNAL["signal parent + wait for uid/gid map"]
-    SIGNAL --> MOUNT["unshare(CLONE_NEWNS)<br/>make private"]
+    SIGNAL --> ISOLATE["unshare(CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWNET)<br/>set hostname · bring loopback up"]
+    ISOLATE --> MOUNT["unshare(CLONE_NEWNS)<br/>make private"]
     MOUNT --> PID["unshare(CLONE_NEWPID) + fork #2"]
     PID -->|"grandchild becomes PID 1"| PDEATH["PR_SET_PDEATHSIG"]
     PDEATH --> INIT["InitProcess.run<br/>PID 1 reaper + PID 2 payload"]
@@ -364,11 +365,12 @@ This matrix reflects what the current launch path actually enforces. It is inten
 | Syscall filtering | Implemented | seccomp allowlist with kill-on-violation default |
 | Privilege escalation guard | Implemented | `PR_SET_NO_NEW_PRIVS` |
 | Orphan protection | Implemented | `PR_SET_PDEATHSIG` in the namespace init and payload |
-| UTS namespace | Not wired | Listed in the roadmap; no `CLONE_NEWUTS` in the launch path |
-| IPC namespace | Not wired | Listed in the roadmap; no `CLONE_NEWIPC` in the launch path |
-| Network namespace | Not wired | Listed in the roadmap; no `CLONE_NEWNET` in the launch path |
+| UTS namespace | Implemented | `unshare(CLONE_NEWUTS)`; sandbox hostname set to `sandbox` |
+| IPC namespace | Implemented | `unshare(CLONE_NEWIPC)`; System V and POSIX IPC objects are namespace-scoped |
+| Network namespace | Implemented | `unshare(CLONE_NEWNET)`; only loopback exists and is brought up. No worker, Docker, or external routes are inherited |
+| Worker network containment | Implemented | The worker joins only a dedicated internal `worker` network. The API is the only peer; Postgres and Redis remain on `backend` |
 
-Do not describe the sandbox as fully network-isolated until the network namespace is added to `ForkBackend` (or the launcher) and covered by an integration test.
+The network namespace is enforced by the launch path and covered by integration tests. The worker container still needs cgroup delegation and capability reduction; those are separate Phase 5 hardening items.
 
 ## 5. Deployment Topology
 
@@ -388,12 +390,12 @@ flowchart LR
     NGINX -->|"/v1 + WebSocket"| APID
     APID -->|"SQL"| PGD
     APID -->|"queue Lua"| REDISD
-    APID -->|"gRPC :50051"| WORKD
+    APID -->|"gRPC :50051<br/>worker network"| WORKD
     WORKD -->|"host cgroup + namespaces"| HOSTOS["Linux kernel"]
 ```
 
-- **Development Compose:** Vite serves the web app on `:5173`, the API is published on `:8080`, and the worker is internal on `:50051`. The `backend` network is internal; Postgres and Redis are not published.
-- **Production Compose:** nginx is the only public entry point. The API has no host port and is reachable only through nginx. The worker stays on the internal backend network and requires host cgroup access.
+- **Development Compose:** Vite serves the web app on `:5173`, the API is published on `:8080`, and the worker is internal on `:50051`. The API is the only container attached to both `backend` and `worker`; Postgres and Redis are not published.
+- **Production Compose:** nginx is the only public entry point. The API has no host port and is reachable only through nginx. The worker joins only the internal `worker` network, so it cannot reach Postgres or Redis directly.
 - Redis is optional in development: without `REDIS_ADDR`, the API uses the in-memory queue. Production should always set `REDIS_ADDR`.
 
 ## 6. Design Principles

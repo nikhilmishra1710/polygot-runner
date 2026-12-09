@@ -73,12 +73,15 @@ This document describes the step-by-step execution flow of user code through the
   - User namespace (privilege separation)
   - Mount namespace (filesystem isolation via pivot_root)
   - PID namespace (process tree isolation, double-fork)
+  - UTS namespace with sandbox hostname
+  - IPC namespace
+  - Network namespace with only loopback; no worker or external routes
   - cgroups v2 (memory and pids limits)
   - `RLIMIT_CPU`, `RLIMIT_FSIZE`, `RLIMIT_NOFILE`, and a wall-clock timeout
   - Seccomp (syscall allowlist) with `PR_SET_NO_NEW_PRIVS`
 
-UTS, IPC, and network namespaces are not wired into the current launch path
-and remain roadmap work. See [`architecture.md`](architecture.md#current-isolation-matrix).
+See [`architecture.md`](architecture.md#current-isolation-matrix) for the full
+isolation matrix and the remaining hardening work.
 
 ### 6. Compilation (If Needed)
 - For compiled languages (C++), the compiler runs in the same sandboxed environment

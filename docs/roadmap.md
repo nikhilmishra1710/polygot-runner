@@ -42,15 +42,15 @@ Linux namespaces.
 * Network namespace
 * User namespace
 
-**Status: PARTIALLY COMPLETE**
-- Implemented in `runtime/src/runtime/` with:
-  * User namespace support
+**Status: COMPLETE**
+- Implemented in `runtime/src/runtime/` and `runtime/src/sandbox/namespace.rs`:
+  * User namespace support with uid/gid maps
   * Mount namespace with pivot_root
   * PID namespace with double-fork pattern
-- Deferred:
-  * UTS namespace (hostname)
+  * UTS namespace with sandbox hostname
   * IPC namespace
-  * Network namespace
+  * Network namespace with loopback only
+- Integration coverage lives in `runtime/tests/namespace.rs`.
 - cgroups v2 resource isolation is covered in Phase 3.
 
 ---
@@ -106,7 +106,9 @@ Security hardening.
   * Blocks dangerous syscalls (execve at wrong times, ptrace, etc.)
 - Privilege reduction via user namespace and `PR_SET_NO_NEW_PRIVS`
 - Read-only system binds via `pivot_root`
-- Network isolation via network namespace is still pending
+- Network isolation via a loopback-only network namespace
+- Remaining work: capability dropping, worker cgroup delegation, and removing the
+  worker's privileged Docker configuration
 
 ---
 

@@ -4,7 +4,7 @@
 Accepted
 
 ## Implementation Status
-Implemented: double-fork in `runtime/src/runtime/fork_backend.rs`; PID 1 reaper in `init_process.rs`.
+Implemented: double-fork in `runtime/src/runtime/fork_backend.rs`; PID 1 reaper in `init_process.rs`; namespace setup in `runtime/src/sandbox/namespace.rs`.
 
 ## Context
 To properly isolate user code execution, we need to isolate various system resources including PID tree, network, mounts, IPC, and UTS. The challenge is setting up these namespaces correctly while maintaining control over the sandbox initialization process.
@@ -17,16 +17,17 @@ We use a double-fork pattern combined with unshare() calls to create a fully iso
    - unshare(CLONE_NEWUSER) to create user namespace
    - Set up uid/gid mappings to map to unprivileged user on host
    - Signal parent that user namespace is ready
-3. Second fork (in first child): 
-   - Creates grandchild that will get full namespace isolation
-   - In grandchild:
-     - unshare(CLONE_NEWNS | CLONE_NEWPID | CLONE_NEWNET | CLONE_NEWIPC | CLONE_NEWUTS)
-     - Set up mount namespace with pivot_root
-     - Set up /proc and /dev bind mounts
-     - Apply resource limits via cgroups
-     - Apply seccomp filters
-     - Exec user code
-4. The intermediate child waits for the grandchild to complete and reports results
+3. After the parent writes the uid/gid maps, the first child:
+   - unshare(CLONE_NEWNS) and make mount propagation private
+   - unshare(CLONE_NEWUTS | CLONE_NEWIPC | CLONE_NEWNET)
+   - Set the sandbox hostname and bring loopback up
+   - unshare(CLONE_NEWPID) and fork again
+4. The grandchild becomes PID 1 in the new PID namespace:
+   - Set up the root filesystem with pivot_root
+   - Apply resource limits via cgroups and rlimits
+   - Apply seccomp filters
+   - Exec user code
+5. The intermediate child waits for the grandchild to complete and reports results
 
 ## Consequences
 

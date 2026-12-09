@@ -101,7 +101,7 @@ Completed:
 * Repository structure, Rust worker crate, library + CLI layout, CI, module boundaries
 * Execution engine, workspace management, process runner
 * Language runtimes for Python and C++
-* Linux sandbox: user/mount/PID namespaces, cgroups v2, seccomp, pivot_root (UTS/IPC/network on the roadmap)
+* Linux sandbox: user/mount/PID/UTS/IPC/network namespaces, loopback-only sandbox networking, cgroups v2, seccomp, pivot_root
 * Go API gateway: signup/login/verify, execution create/get/stream/cancel, Postgres + in-memory stores
 * React web IDE: Monaco editor, language rail, live output panel, auth gating
 * Redis-backed FIFO execution queue with leases, retries, recovery, queued

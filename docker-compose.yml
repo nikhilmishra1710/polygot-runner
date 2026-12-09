@@ -42,7 +42,7 @@ services:
       - RUST_LOG=${RUST_LOG:-info}
       - WORKER_MAX_CONCURRENT=${WORKER_MAX_CONCURRENT:-}
     networks:
-      - backend
+      - worker
 
   api:
     build:
@@ -84,6 +84,7 @@ services:
     networks:
       - frontend
       - backend
+      - worker
 
   web:
     build:
@@ -103,6 +104,9 @@ networks:
   frontend:
     driver: bridge
   backend:
+    driver: bridge
+    internal: true
+  worker:
     driver: bridge
     internal: true
 

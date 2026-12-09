@@ -1,5 +1,16 @@
 use std::io;
 
+const SANDBOX_HOSTNAME: &[u8] = b"sandbox";
+const SIOCGIFFLAGS: libc::c_ulong = 0x8913;
+const SIOCSIFFLAGS: libc::c_ulong = 0x8914;
+
+#[repr(C, align(8))]
+struct IfReq {
+    name: [libc::c_char; libc::IFNAMSIZ],
+    flags: libc::c_short,
+    _padding: [u8; 22],
+}
+
 fn write_setgroups(pid: libc::pid_t) -> io::Result<()> {
     let path = format!("/proc/{pid}/setgroups");
 
@@ -78,4 +89,66 @@ impl MountNamespace {
 
         Ok(())
     }
+}
+
+pub struct IsolationNamespaces;
+
+impl IsolationNamespaces {
+    pub fn enter() -> io::Result<()> {
+        let flags = libc::CLONE_NEWUTS | libc::CLONE_NEWIPC | libc::CLONE_NEWNET;
+
+        if unsafe { libc::unshare(flags) } == -1 {
+            return Err(io::Error::last_os_error());
+        }
+
+        Ok(())
+    }
+
+    pub fn configure() -> io::Result<()> {
+        set_hostname(SANDBOX_HOSTNAME)?;
+        bring_loopback_up()
+    }
+}
+
+fn set_hostname(hostname: &[u8]) -> io::Result<()> {
+    if unsafe { libc::sethostname(hostname.as_ptr().cast(), hostname.len()) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(())
+}
+
+fn bring_loopback_up() -> io::Result<()> {
+    let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
+
+    if fd == -1 {
+        return Err(io::Error::last_os_error());
+    }
+
+    let result = configure_loopback(fd);
+    unsafe {
+        libc::close(fd);
+    }
+
+    result
+}
+
+fn configure_loopback(fd: libc::c_int) -> io::Result<()> {
+    let mut request: IfReq = unsafe { std::mem::zeroed() };
+
+    for (dst, src) in request.name.iter_mut().zip(b"lo\0") {
+        *dst = *src as libc::c_char;
+    }
+
+    if unsafe { libc::ioctl(fd, SIOCGIFFLAGS, &mut request) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+
+    request.flags |= libc::IFF_UP as libc::c_short;
+
+    if unsafe { libc::ioctl(fd, SIOCSIFFLAGS, &request) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(())
 }

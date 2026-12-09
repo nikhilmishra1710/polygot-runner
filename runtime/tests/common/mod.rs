@@ -52,38 +52,44 @@ pub fn python_job(id: &str, source: &str) -> ExecutionJob {
 }
 
 pub fn default_limits() -> ResourceLimits {
-    let mut limits = ResourceLimits::default();
-    limits.wall_time = Duration::from_secs(30);
-    limits
+    ResourceLimits {
+        wall_time: Duration::from_secs(30),
+        ..ResourceLimits::default()
+    }
 }
 
 pub fn cpu_limit(seconds: u64) -> ResourceLimits {
-    let mut limits = default_limits();
-    limits.cpu_time = Duration::from_secs(seconds);
-    limits.wall_time = Duration::from_secs(seconds + 5);
-    limits
+    ResourceLimits {
+        cpu_time: Duration::from_secs(seconds),
+        wall_time: Duration::from_secs(seconds + 5),
+        ..default_limits()
+    }
 }
 
 pub fn open_file_limit(max: u64) -> ResourceLimits {
-    let mut limits = default_limits();
-    limits.max_open_files = max;
-    limits
+    ResourceLimits {
+        max_open_files: max,
+        ..default_limits()
+    }
 }
 
 pub fn file_size_limit(bytes: u64) -> ResourceLimits {
-    let mut limits = default_limits();
-    limits.max_file_size = bytes;
-    limits
+    ResourceLimits {
+        max_file_size: bytes,
+        ..default_limits()
+    }
 }
 
 pub fn wall_time_limit(seconds: Duration) -> ResourceLimits {
-    let mut limits = default_limits();
-    limits.wall_time = seconds;
-    limits
+    ResourceLimits {
+        wall_time: seconds,
+        ..default_limits()
+    }
 }
 
 pub fn memory_limit(bytes: u64) -> ResourceLimits {
-    let mut limits = default_limits();
-    limits.memory_bytes = bytes;
-    limits
+    ResourceLimits {
+        memory_bytes: bytes,
+        ..default_limits()
+    }
 }

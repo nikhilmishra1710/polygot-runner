@@ -37,7 +37,8 @@ docker-compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.
 
 ## Networks
 - `frontend`: web ↔ nginx ↔ api
-- `backend` (internal): api ↔ worker ↔ postgres
+- `backend` (internal): api ↔ postgres ↔ redis
+- `worker` (internal): api ↔ worker only; the worker cannot reach postgres or redis
 
 ## Secrets
 - `postgres_password` (external Docker secret) — prod only
@@ -67,6 +68,6 @@ deployment/
 ## Production Notes
 - Nginx serves static files from `web/dist` (built via `npm run build`)
 - API only accessible via nginx `/v1/` proxy (rate limited)
-- Worker and Postgres completely isolated on `backend` network
+- Worker is isolated on the internal `worker` network with the API as its only peer
 - All secrets via Docker secrets (not env files)
 - TLS terminated at nginx (mount certs at `/etc/nginx/certs`)

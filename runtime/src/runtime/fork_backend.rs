@@ -6,7 +6,7 @@ use crate::{
         backend::ProcessBackend,
         unix::{close, pipe},
     },
-    sandbox::{MountNamespace, NamespaceManager},
+    sandbox::{IsolationNamespaces, MountNamespace, NamespaceManager},
 };
 use std::io;
 use tracing::{debug, error};
@@ -111,6 +111,18 @@ impl ProcessBackend for ForkBackend {
                     return Err(WorkerError::from(e));
                 }
                 debug!("Waited for parent");
+
+                if let Err(e) = IsolationNamespaces::enter() {
+                    error!("Failed to enter UTS/IPC/network namespaces: {}", e);
+                    return Err(WorkerError::from(e));
+                }
+                debug!("Entered UTS/IPC/network namespaces");
+
+                if let Err(e) = IsolationNamespaces::configure() {
+                    error!("Failed to configure isolated hostname and loopback: {}", e);
+                    return Err(WorkerError::from(e));
+                }
+                debug!("Configured isolated hostname and loopback");
 
                 if let Err(e) = MountNamespace::enter() {
                     error!("Failed to enter mount namespace: {}", e);
