@@ -8,6 +8,7 @@ import type { BackendExecutionState } from "../types/execution";
 
 const STATE_CONFIG: Record<BackendExecutionState, { label: string; dot: string; badge: string }> = {
   CREATED: { label: "CREATED", dot: "bg-gray-500", badge: "bg-gray-600 text-white border-gray-600/30" },
+  QUEUED: { label: "QUEUED", dot: "bg-sky-500", badge: "bg-sky-600 text-white border-sky-600/30" },
   RUNNING: { label: "RUN", dot: "bg-accent animate-pulse", badge: "bg-accent text-accent-ink border-accent/30" },
   COMPLETED: { label: "OK", dot: "bg-emerald-500", badge: "bg-emerald-600 text-white border-emerald-600/30" },
   FAILED: { label: "ERR", dot: "bg-rose-500", badge: "bg-rose-600 text-white border-rose-600/30" },
@@ -74,14 +75,28 @@ export default function History() {
     }
   };
 
-  const isRunning = (state: BackendExecutionState) => state === "RUNNING";
+  const isActive = (state: BackendExecutionState) =>
+    state === "RUNNING" || state === "QUEUED";
+  const isQueued = (state: BackendExecutionState) => state === "QUEUED";
 
   return (
     <div className="min-h-screen flex flex-col bg-g-bg text-g-ink">
       <div className="flex-1 overflow-auto p-6">
         <div className="max-w-6xl mx-auto">
           <div className="flex items-center justify-between mb-6">
-            <h1 className="text-2xl font-semibold tracking-tight">Execution History</h1>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => navigate("/ide")}
+                className="flex items-center gap-1.5 text-g-muted hover:text-g-ink transition-colors"
+                aria-label="Back to IDE"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                </svg>
+                <span className="text-sm font-medium">IDE</span>
+              </button>
+              <h1 className="text-2xl font-semibold tracking-tight">Execution History</h1>
+            </div>
             <div className="flex items-center gap-3">
               <select
                 value={filter}
@@ -92,6 +107,7 @@ export default function History() {
                 <option value="all">All Status</option>
                 <option value="COMPLETED">Completed</option>
                 <option value="FAILED">Failed</option>
+                <option value="QUEUED">Queued</option>
                 <option value="RUNNING">Running</option>
                 <option value="CANCELLED">Cancelled</option>
               </select>
@@ -154,7 +170,8 @@ export default function History() {
                       dot: "bg-gray-500", 
                       badge: "bg-gray-600 text-white border-gray-600/30" 
                     };
-                    const running = isRunning(item.state as BackendExecutionState);
+                    const active = isActive(item.state as BackendExecutionState);
+                    const queued = isQueued(item.state as BackendExecutionState);
                     return (
                       <tr
                         key={item.id}
@@ -171,12 +188,14 @@ export default function History() {
                         </td>
                         <td className="px-4 py-3 font-medium capitalize">{item.language}</td>
                         <td className="px-4 py-3 text-g-muted font-mono text-[12px]">{formatRelativeTime(item.createdAt)}</td>
-                        <td className={cn("px-4 py-3 font-mono", running && "text-accent")}>
-                          {running
-                            ? "running…"
-                            : item.durationMs != null
-                              ? formatDuration(item.durationMs)
-                              : "—"}
+                        <td className={cn("px-4 py-3 font-mono", active && "text-accent")}>
+                          {queued
+                            ? "queued…"
+                            : active
+                              ? "running…"
+                              : item.durationMs != null
+                                ? formatDuration(item.durationMs)
+                                : "—"}
                         </td>
                         <td className="px-4 py-3 text-g-muted font-mono text-[12px]">
                           {item.memoryBytes != null ? formatMemory(item.memoryBytes) : "—"}
@@ -192,7 +211,7 @@ export default function History() {
                             >
                               👁
                             </Button>
-                            {running && (
+                            {active && (
                               <Button
                                 variant="ghost"
                                 size="sm"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"sort"
 	"sync"
 
 	pb "runtime-platform/api/gen/execution/v1"
@@ -24,10 +25,18 @@ func NewInMemoryStore() *InMemoryStore {
 	}
 }
 
+func cloneExecution(exec *Execution) *Execution {
+	if exec == nil {
+		return nil
+	}
+	clone := *exec
+	return &clone
+}
+
 func (s *InMemoryStore) Create(_ context.Context, exec *Execution) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.executions[exec.ID] = exec
+	s.executions[exec.ID] = cloneExecution(exec)
 	s.events[exec.ID] = make([]*pb.ExecutionEvent, 0)
 	log.Printf("store:memory:create job_id=%s user=%s state=%s", exec.ID, exec.UserID, exec.State)
 	return nil
@@ -40,7 +49,17 @@ func (s *InMemoryStore) Get(_ context.Context, userID string, id string) (*Execu
 	if !exists || exec.UserID != userID {
 		return nil, ErrNotFound
 	}
-	return exec, nil
+	return cloneExecution(exec), nil
+}
+
+func (s *InMemoryStore) GetByID(_ context.Context, id string) (*Execution, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	exec, exists := s.executions[id]
+	if !exists {
+		return nil, ErrNotFound
+	}
+	return cloneExecution(exec), nil
 }
 
 func (s *InMemoryStore) UpdateState(_ context.Context, id string, state JobState, result *pb.JobResult) error {
@@ -49,7 +68,7 @@ func (s *InMemoryStore) UpdateState(_ context.Context, id string, state JobState
 	if exec, exists := s.executions[id]; exists {
 		// STRICT STATE MACHINE: Terminal states are immutable!
 		// Prevents a lagging goroutine from overwriting a fast cancellation.
-		if exec.State == StateCompleted || exec.State == StateFailed || exec.State == StateCancelled {
+		if IsTerminalState(exec.State) {
 			log.Printf("store:memory:update-state:blocked job_id=%s current=%s requested=%s", id, exec.State, state)
 			return nil
 		}
@@ -92,11 +111,30 @@ func (s *InMemoryStore) List(_ context.Context, userID string) ([]*Execution, er
 	var history []*Execution
 	for _, exec := range s.executions {
 		if exec.UserID == userID {
-			history = append(history, exec)
+			history = append(history, cloneExecution(exec))
 		}
 	}
 
 	return history, nil
+}
+
+func (s *InMemoryStore) ListByState(_ context.Context, state JobState, limit int) ([]*Execution, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var matches []*Execution
+	for _, exec := range s.executions {
+		if exec.State == state {
+			matches = append(matches, cloneExecution(exec))
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		return matches[i].CreatedAt.Before(matches[j].CreatedAt)
+	})
+	if limit > 0 && len(matches) > limit {
+		matches = matches[:limit]
+	}
+	return matches, nil
 }
 
 var (

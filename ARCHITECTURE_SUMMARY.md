@@ -39,7 +39,7 @@
 - `README.md`: Overview, architecture, build/test/run for all tiers
 - `docs/architecture.md`: High-level architecture with component diagrams
 - `docs/development.md`: Build, test, and development workflow
-- `docs/roadmap.md`: Phase tracking (0-6 COMPLETED) + remaining work
+- `docs/roadmap.md`: Phase tracking (0-7 COMPLETED) + remaining work
 - `docs/execution-flow.md`: Step-by-step execution lifecycle with error handling
 
 #### Decision Records (`docs/decisions/`)
@@ -53,10 +53,11 @@
 
 ### PLANNED COMPONENTS (Future Work)
 
-#### Phase 7: Job Queue System
-- Persistent job storage
-- Priority-based scheduling
-- Retry mechanisms and dead letter queues
+#### Phase 7: Job Queue System (COMPLETED)
+- Redis-backed FIFO queue with in-memory development fallback
+- Durable execution state, leases, retries, recovery, and cancellation
+- Priority scheduling remains deferred
+- Dead letter handling remains deferred; exhausted jobs are marked `FAILED`
 
 #### Phase 8: Distributed Workers
 - Worker registration and discovery
@@ -127,4 +128,4 @@ The platform can currently:
 - **Syscall Filtering**: seccomp allowlist blocks dangerous syscalls
 - **Cleanup Guarantees**: cgroup `Drop` + `PR_SET_PDEATHSIG` tear down all resources after execution
 
-The platform is ready for the next phases of development, beginning with the job queue system (Phase 7).
+The platform is ready for the next phases of development, beginning with distributed workers (Phase 8).

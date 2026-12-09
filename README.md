@@ -76,7 +76,7 @@ scripts/        Development and e2e test scripts
 
 Current Phase:
 
-> Phase 6 — Go API, auth, persistence, and WebSocket streaming (implemented in code)
+> Phase 7 — Redis-backed FIFO execution queue (implemented in code; priority deferred)
 
 Completed:
 
@@ -86,10 +86,12 @@ Completed:
 * Linux sandbox: user/mount/PID/UTS/IPC/network namespaces, cgroups v2, seccomp, pivot_root
 * Go API gateway: signup/login/verify, execution create/get/stream/cancel, Postgres + in-memory stores
 * React web IDE: Monaco editor, language rail, live output panel, auth gating
+* Redis-backed FIFO execution queue with leases, retries, recovery, queued
+  cancellation, and queue-aware WebSocket streaming
 
 Upcoming:
 
-* Job queue with priority scheduling and persistence (Phase 7)
+* Priority scheduling and distributed capacity-aware dispatch (next queue work)
 * Distributed workers, registration and load balancing (Phase 8)
 * Log persistence and archival (Phase 9)
 * Production metrics, health checks, caching (Phase 10)

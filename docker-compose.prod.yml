@@ -22,6 +22,17 @@ services:
       dockerfile: deployment/docker/Dockerfile.api
     environment:
       - DATABASE_URL=${DATABASE_URL}
+      - REDIS_ADDR=${REDIS_ADDR:-redis:6379}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - REDIS_DB=${REDIS_DB:-0}
+      - REDIS_QUEUE_PREFIX=${REDIS_QUEUE_PREFIX:-execution}
+      - QUEUE_WORKERS=${QUEUE_WORKERS:-1}
+      - QUEUE_LEASE=${QUEUE_LEASE:-30s}
+      - QUEUE_MAX_ATTEMPTS=${QUEUE_MAX_ATTEMPTS:-3}
+      - QUEUE_RETRY_BACKOFF=${QUEUE_RETRY_BACKOFF:-2s}
+      - QUEUE_REAPER_INTERVAL=${QUEUE_REAPER_INTERVAL:-10s}
+      - QUEUE_SWEEP_INTERVAL=${QUEUE_SWEEP_INTERVAL:-30s}
+      - WORKER_MAX_CONCURRENT=${WORKER_MAX_CONCURRENT:-}
       - WORKER_ADDR=${WORKER_ADDR:-worker:50051}
       - API_ADDR=${API_ADDR:-0.0.0.0:8080}
       - CORS_ORIGIN=${CORS_ORIGIN}
@@ -31,10 +42,26 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       worker:
         condition: service_started
     networks:
       - frontend
+      - backend
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
       - backend
     restart: unless-stopped
 
@@ -48,6 +75,7 @@ services:
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
     environment:
       - RUST_LOG=${RUST_LOG:-info}
+      - WORKER_MAX_CONCURRENT=${WORKER_MAX_CONCURRENT:-}
     networks:
       - backend
     restart: unless-stopped
@@ -80,6 +108,7 @@ networks:
 
 volumes:
   pgdata:
+  redisdata:
 
 secrets:
   postgres_password:

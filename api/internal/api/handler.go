@@ -12,10 +12,10 @@ import (
 	"os"
 	"strconv"
 	"time"
-	"uuid"
 
 	pb "runtime-platform/api/gen/execution/v1"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -24,9 +24,24 @@ var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool { return true },
 }
 
+type streamEventView struct {
+	Type        int32         `json:"type"`
+	Data        []byte        `json:"data,omitempty"`
+	FinalResult *pb.JobResult `json:"final_result,omitempty"`
+}
+
+func newStreamEventView(event *pb.ExecutionEvent) streamEventView {
+	return streamEventView{
+		Type:        int32(event.Type),
+		Data:        event.Data,
+		FinalResult: event.FinalResult,
+	}
+}
+
 type Handler struct {
 	workerClient pb.ExecutionServiceClient
 	manager      *ExecutionManager
+	scheduler    *Scheduler
 	userStore    UserStore
 	sessionStore SessionStore
 	cookieSecure bool
@@ -34,6 +49,10 @@ type Handler struct {
 }
 
 func NewHandler(wc pb.ExecutionServiceClient, manager *ExecutionManager, us UserStore, ss SessionStore) *Handler {
+	return NewHandlerWithScheduler(wc, manager, nil, us, ss)
+}
+
+func NewHandlerWithScheduler(wc pb.ExecutionServiceClient, manager *ExecutionManager, scheduler *Scheduler, us UserStore, ss SessionStore) *Handler {
 	cookieSecure := false
 	if v := os.Getenv("COOKIE_SECURE"); v == "true" || v == "1" {
 		cookieSecure = true
@@ -47,6 +66,7 @@ func NewHandler(wc pb.ExecutionServiceClient, manager *ExecutionManager, us User
 	return &Handler{
 		workerClient: wc,
 		manager:      manager,
+		scheduler:    scheduler,
 		userStore:    us,
 		sessionStore: ss,
 		cookieSecure: cookieSecure,
@@ -74,56 +94,75 @@ func (h *Handler) CreateExecution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	jobID, execCtx := h.manager.Start(context.Background(), user.ID, &req)
-	log.Printf("execution:create:started job_id=%s user=%s language=%s files=%d", jobID, user.ID, req.Language, len(req.Files))
-
-	go func() {
-		defer func() {
-			// Wake up any waiting WebSockets one final time before closing
-			h.manager.mu.Lock()
-			for _, ch := range h.manager.listeners[jobID] {
-				select {
-				case ch <- struct{}{}:
-				default:
-				}
-			}
-			h.manager.mu.Unlock()
-
-			h.manager.Cleanup(jobID)
-			log.Printf("execution:cleanup job_id=%s", jobID)
-		}()
-
-		// The Store safely ignores this if the job was already CANCELLED
-		h.manager.Store.UpdateState(context.Background(), jobID, StateRunning, nil)
-
-		stream, err := h.workerClient.Execute(execCtx, &req)
+	if h.scheduler != nil {
+		exec, err := h.manager.CreateExecution(context.Background(), user.ID, &req)
 		if err != nil {
-			log.Printf("execution:grpc-error job_id=%s err=%v", jobID, err)
-			h.manager.Store.UpdateState(context.Background(), jobID, StateFailed, nil)
+			log.Printf("execution:create:store-error user=%s err=%v", user.ID, err)
+			http.Error(w, "Failed to create execution", http.StatusInternalServerError)
 			return
 		}
 
-		for {
-			event, err := stream.Recv()
-			if err != nil {
-				// Context canceled or stream broken
-				log.Printf("execution:stream-end job_id=%s err=%v", jobID, err)
-				h.manager.Store.UpdateState(context.Background(), jobID, StateFailed, nil)
-				break
-			}
-
-			if event.Type == pb.ExecutionEvent_FINISHED {
-				log.Printf("execution:finished job_id=%s", jobID)
-				h.manager.Store.UpdateState(context.Background(), jobID, StateCompleted, event.FinalResult)
-			}
-
-			h.manager.RouteEvent(jobID, event)
+		if err := h.scheduler.Submit(context.Background(), exec); err != nil {
+			log.Printf("execution:create:enqueue-error job_id=%s user=%s err=%v", exec.ID, user.ID, err)
+			h.manager.Store.UpdateState(context.Background(), exec.ID, StateFailed, nil)
+			h.manager.Finish(exec.ID)
+			http.Error(w, "Failed to enqueue execution", http.StatusInternalServerError)
+			return
 		}
-	}()
+
+		log.Printf("execution:create:queued job_id=%s user=%s language=%s files=%d", exec.ID, user.ID, req.Language, len(req.Files))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(map[string]string{"id": exec.ID})
+		return
+	}
+
+	jobID, execCtx := h.manager.Start(context.Background(), user.ID, &req)
+	log.Printf("execution:create:started job_id=%s user=%s language=%s files=%d", jobID, user.ID, req.Language, len(req.Files))
+
+	go h.executeDirect(jobID, execCtx, &req)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	json.NewEncoder(w).Encode(map[string]string{"id": jobID})
+}
+
+func (h *Handler) executeDirect(jobID string, execCtx context.Context, req *pb.ExecuteRequest) {
+	defer func() {
+		h.manager.Finish(jobID)
+		log.Printf("execution:cleanup job_id=%s", jobID)
+	}()
+
+	// The Store safely ignores this if the job was already CANCELLED.
+	h.manager.Store.UpdateState(context.Background(), jobID, StateRunning, nil)
+
+	stream, err := h.workerClient.Execute(execCtx, req)
+	if err != nil {
+		log.Printf("execution:grpc-error job_id=%s err=%v", jobID, err)
+		h.manager.Store.UpdateState(context.Background(), jobID, StateFailed, nil)
+		return
+	}
+
+	for {
+		event, err := stream.Recv()
+		if err != nil {
+			// Context canceled or stream broken.
+			log.Printf("execution:stream-end job_id=%s err=%v", jobID, err)
+			h.manager.Store.UpdateState(context.Background(), jobID, StateFailed, nil)
+			break
+		}
+
+		if event.Type == pb.ExecutionEvent_FINISHED {
+			log.Printf("execution:finished job_id=%s", jobID)
+			h.manager.Store.UpdateState(context.Background(), jobID, StateCompleted, event.FinalResult)
+		}
+
+		finished := event.Type == pb.ExecutionEvent_FINISHED
+		h.manager.RouteEvent(jobID, event)
+		if finished {
+			break
+		}
+	}
 }
 
 // GET /v1/executions
@@ -215,7 +254,7 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request, id str
 
 		// 2. Play back any events we haven't sent to this client yet
 		for i := cursor; i < len(events); i++ {
-			if err := conn.WriteJSON(events[i]); err != nil {
+			if err := conn.WriteJSON(newStreamEventView(events[i])); err != nil {
 				log.Printf("execution:stream:write-error job_id=%s err=%v", id, err)
 				return // Client disconnected
 			}
@@ -223,13 +262,22 @@ func (h *Handler) StreamExecution(w http.ResponseWriter, r *http.Request, id str
 		}
 
 		// 3. Check if the job is finished
-		exec, _ := h.manager.Store.Get(r.Context(), user.ID, id)
-		if exec.State != StateRunning && exec.State != StateCreated {
+		exec, err := h.manager.Store.Get(r.Context(), user.ID, id)
+		if err != nil || exec == nil {
+			conn.WriteJSON(map[string]string{"error": "Execution not found"})
+			return
+		}
+		if IsTerminalState(exec.State) {
 			break // Exit the loop gracefully
 		}
 
-		// 4. Block until the manager signals new data, or the client disconnects
-		<-wakeup
+		// 4. Block until the manager signals new data, or the client disconnects.
+		// A closed channel means broker cleanup already ran; re-checking above
+		// would only spin if the persisted state is not terminal yet.
+		if _, ok := <-wakeup; !ok {
+			log.Printf("execution:stream:broker-closed job_id=%s", id)
+			break
+		}
 	}
 
 	log.Printf("execution:stream:disconnected job_id=%s", id)
@@ -254,11 +302,21 @@ func (h *Handler) CancelExecution(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 
+	if IsTerminalState(exec.State) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	log.Printf("execution:cancel job_id=%s user=%s", id, user.ID)
 	h.manager.Store.UpdateState(context.Background(), id, StateCancelled, nil)
 
-	// 2. Kill the Rust gRPC process
-	h.manager.Cancel(id)
+	if h.scheduler != nil {
+		h.scheduler.Cancel(context.Background(), id)
+	} else {
+		// Kill the Rust gRPC process.
+		h.manager.Cancel(id)
+		h.manager.Notify(id)
+	}
 
 	w.WriteHeader(http.StatusNoContent)
 }

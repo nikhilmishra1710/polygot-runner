@@ -79,7 +79,7 @@ export default function Header({
   limits,
   onLimitsChange,
 }: HeaderProps) {
-  const running = status === "RUNNING";
+  const running = status === "RUNNING" || status === "QUEUED";
   const disabled = running;
   const navigate = useNavigate();
   const [limitsOpen, setLimitsOpen] = useState(false);

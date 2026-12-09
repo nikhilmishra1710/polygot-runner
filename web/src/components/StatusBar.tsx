@@ -11,6 +11,7 @@ const stateConfig: Record<
   { label: string; dot: string; text: string }
 > = {
   IDLE: { label: "Idle", dot: "bg-g-muted", text: "text-g-muted" },
+  QUEUED: { label: "Queued", dot: "bg-sky-400", text: "text-sky-300" },
   RUNNING: { label: "Running", dot: "bg-amber-400", text: "text-amber-300" },
   COMPLETED: { label: "Completed", dot: "bg-emerald-400", text: "text-emerald-300" },
   FAILED: { label: "Failed", dot: "bg-rose-400", text: "text-rose-300" },
@@ -19,7 +20,7 @@ const stateConfig: Record<
 
 export default function StatusBar({ status, languageName }: StatusBarProps) {
   const config = stateConfig[status];
-  const running = status === "RUNNING";
+  const running = status === "RUNNING" || status === "QUEUED";
 
   return (
     <div className="flex h-[34px] items-center border-t border-g-line bg-g-bg font-mono text-[12px] text-g-muted">

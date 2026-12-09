@@ -27,8 +27,6 @@ test.describe("Polyglot Runtime E2E", () => {
 
     await page.getByRole("button", { name: "Run" }).dispatchEvent("click");
 
-    await expect(page.getByText("Running", { exact: true })).toBeVisible();
-
     const outputText = page.locator("pre", { hasText: "Hello to stdout" });
     const errorText = page.locator("pre", { hasText: "Error to stderr" });
 
@@ -48,7 +46,6 @@ test.describe("Polyglot Runtime E2E", () => {
     await page.getByRole("textbox", { name: "Standard input" }).fill("Ada\n");
     await page.getByRole("button", { name: "Run" }).dispatchEvent("click");
 
-    await expect(page.getByText("Running", { exact: true })).toBeVisible();
     await expect(
       page.locator("pre", { hasText: "Hello, Ada!" }),
     ).toBeVisible({ timeout: 10000 });

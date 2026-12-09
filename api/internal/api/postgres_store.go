@@ -160,6 +160,27 @@ func (s *PostgresExecutionStore) Get(ctx context.Context, userID string, id stri
 	return &exec, nil
 }
 
+func (s *PostgresExecutionStore) GetByID(ctx context.Context, id string) (*Execution, error) {
+	var exec Execution
+	var state string
+	var reqBytes, resBytes []byte
+
+	query := `SELECT id, user_id, state, request, result, created_at FROM executions WHERE id = $1`
+	err := s.db.QueryRow(ctx, query, id).Scan(&exec.ID, &exec.UserID, &state, &reqBytes, &resBytes, &exec.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+
+	exec.State = JobState(state)
+	if len(reqBytes) > 0 {
+		json.Unmarshal(reqBytes, &exec.Request)
+	}
+	exec.Result = unmarshalJobResult(resBytes)
+	return &exec, nil
+}
+
 func (s *PostgresExecutionStore) UpdateState(ctx context.Context, id string, state JobState, result *pb.JobResult) error {
 	resBytes := marshalJobResult(result)
 
@@ -217,6 +238,40 @@ func (s *PostgresExecutionStore) GetEvents(ctx context.Context, id string) ([]*p
 		events = append(events, event)
 	}
 	return events, nil
+}
+
+func (s *PostgresExecutionStore) ListByState(ctx context.Context, state JobState, limit int) ([]*Execution, error) {
+	query := `SELECT id, user_id, state, request, result, created_at
+	          FROM executions
+	          WHERE state = $1
+	          ORDER BY created_at ASC`
+	args := []interface{}{string(state)}
+	if limit > 0 {
+		query += ` LIMIT $2`
+		args = append(args, limit)
+	}
+	rows, err := s.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var executions []*Execution
+	for rows.Next() {
+		var exec Execution
+		var currentState string
+		var reqBytes, resBytes []byte
+		if err := rows.Scan(&exec.ID, &exec.UserID, &currentState, &reqBytes, &resBytes, &exec.CreatedAt); err != nil {
+			return nil, err
+		}
+		exec.State = JobState(currentState)
+		if len(reqBytes) > 0 {
+			json.Unmarshal(reqBytes, &exec.Request)
+		}
+		exec.Result = unmarshalJobResult(resBytes)
+		executions = append(executions, &exec)
+	}
+	return executions, rows.Err()
 }
 
 func (s *PostgresExecutionStore) List(ctx context.Context, userID string) ([]*Execution, error) {

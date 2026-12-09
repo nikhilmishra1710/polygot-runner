@@ -108,9 +108,10 @@ Submit code for execution.
 - C++ compiles every `.cpp` file in the request, so headers and multiple translation units are supported.
 
 **Responses:**
-- `202` — `{"id": "job-uuid"}` (job accepted, running async)
+- `202` — `{"id": "job-uuid"}` (job accepted and queued; it may wait behind other jobs)
 - `400` — `{"error": "Invalid request JSON: ..."}`
 - `401` — `{"error": "Unauthorized"}`
+- `500` — `{"error": "Failed to enqueue execution"}`
 
 **cURL:**
 ```bash
@@ -145,7 +146,8 @@ Get execution details and final result.
 
 ### `POST /v1/executions/{id}/cancel`
 
-Cancel a running execution.
+Cancel a queued or running execution. Queued jobs are removed from the queue;
+running jobs are cancelled through their worker context.
 
 **Responses:**
 - `204` — No content (cancelled)
@@ -171,37 +173,40 @@ Upgrade to WebSocket for real-time output.
 - Client connects; server immediately replays all events from cursor `0`
 - Server then blocks until new events arrive (fan-out to multiple tabs)
 - Each message is a JSON object matching `ExecutionEvent` (see below)
-- Connection closes when job reaches terminal state (`COMPLETED`, `FAILED`, `CANCELLED`)
+- The connection stays open while the job is `QUEUED` or `RUNNING`
+- Connection closes when the job reaches a terminal state (`COMPLETED`, `FAILED`, `CANCELLED`)
+
+### Queue states
+
+Executions are created as `QUEUED`, move to `RUNNING` when a scheduler worker
+claims them, and finish as `COMPLETED`, `FAILED`, or `CANCELLED`. Retries only
+happen before a worker emits `STARTED`; once execution has started, worker or
+stream failures are terminal.
 
 **Message Format:**
 ```json
 {
-  "type": "STARTED",
-  "data": "",
-  "final_result": null
+  "type": 0
 }
 ```
 
 ```json
 {
-  "type": "STDOUT",
-  "data": "aGVsbG8K",  // base64-encoded chunk
-  "final_result": null
+  "type": 1,
+  "data": "aGVsbG8K"
 }
 ```
 
 ```json
 {
-  "type": "STDERR",
-  "data": "ZXJyb3IK",  // base64-encoded chunk
-  "final_result": null
+  "type": 2,
+  "data": "ZXJyb3IK"
 }
 ```
 
 ```json
 {
-  "type": "FINISHED",
-  "data": "",
+  "type": 3,
   "final_result": {
     "id": "job-uuid",
     "report": {
@@ -226,9 +231,9 @@ Upgrade to WebSocket for real-time output.
 const ws = new WebSocket('ws://localhost:8080/v1/executions/<job-id>/stream');
 ws.onmessage = (event) => {
   const msg = JSON.parse(event.data);
-  if (msg.type === 'STDOUT') {
+  if (msg.type === 1) {
     console.log(atob(msg.data));
-  } else if (msg.type === 'FINISHED') {
+  } else if (msg.type === 3) {
     console.log('Exit code:', msg.final_result.report.termination.exit_code);
   }
 };

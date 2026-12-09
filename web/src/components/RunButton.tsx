@@ -8,16 +8,16 @@ interface RunButtonProps {
 }
 
 export default function RunButton({ status, onRun, onCancel }: RunButtonProps) {
-  const isRunning = status === "RUNNING";
+  const isActive = status === "RUNNING" || status === "QUEUED";
 
   return (
     <div className="flex gap-2">
-      <Button onClick={onRun} disabled={isRunning} variant="default">
+      <Button onClick={onRun} disabled={isActive} variant="default">
         Run
       </Button>
       <Button
         onClick={onCancel}
-        disabled={!isRunning}
+        disabled={!isActive}
         variant="destructive"
       >
         Cancel

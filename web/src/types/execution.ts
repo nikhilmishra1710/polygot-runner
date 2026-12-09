@@ -1,5 +1,6 @@
 export type ExecutionState =
   | "IDLE"
+  | "QUEUED"
   | "RUNNING"
   | "COMPLETED"
   | "FAILED"
@@ -7,6 +8,7 @@ export type ExecutionState =
 
 export type BackendExecutionState =
   | "CREATED"
+  | "QUEUED"
   | "RUNNING"
   | "COMPLETED"
   | "FAILED"

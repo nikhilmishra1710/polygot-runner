@@ -133,6 +133,15 @@ test.describe("Execution history persistence", () => {
     await expect(page.getByText("COMPLETED").first()).toBeVisible();
   });
 
+  test("navigates back to the IDE from history", async ({ page, context }) => {
+    await signupAndLogin(context.request);
+
+    await page.goto(`${WEB_BASE}/history`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Back to IDE" }).click();
+
+    await expect(page).toHaveURL(/\/ide$/);
+  });
+
   test("shows the empty state for a user with no executions", async ({
     page,
     context,

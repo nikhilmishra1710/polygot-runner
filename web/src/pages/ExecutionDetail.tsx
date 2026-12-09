@@ -10,6 +10,7 @@ import { decodeBase64ToBytes, decodeBase64Utf8 } from "../lib/base64";
 
 const STATE_CONFIG: Record<BackendExecutionState, { badge: string }> = {
   CREATED: { badge: "bg-gray-600 text-white border-gray-600/30" },
+  QUEUED: { badge: "bg-sky-600 text-white border-sky-600/30" },
   RUNNING: { badge: "bg-accent text-accent-ink border-accent/30" },
   COMPLETED: { badge: "bg-emerald-600 text-white border-emerald-600/30" },
   FAILED: { badge: "bg-rose-600 text-white border-rose-600/30" },
@@ -77,7 +78,13 @@ export default function ExecutionDetail() {
     wsRef.current = connectExecutionStream(
       id,
       (msg) => {
-        if (msg.type === EventType.STDOUT && msg.data) {
+        if (msg.type === EventType.STARTED) {
+          setDetail((prev) =>
+            prev && prev.state === "QUEUED"
+              ? { ...prev, state: "RUNNING" }
+              : prev,
+          );
+        } else if (msg.type === EventType.STDOUT && msg.data) {
           const text = stdoutDecoder.decode(decodeBase64ToBytes(msg.data), {
             stream: true,
           });

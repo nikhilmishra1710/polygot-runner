@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -108,14 +109,59 @@ func main() {
 		sessionStore = api.NewInMemorySessionStore()
 	}
 
+	queueWorkers := envInt("QUEUE_WORKERS", 1)
+	if maxRaw := os.Getenv("WORKER_MAX_CONCURRENT"); maxRaw != "" {
+		if maxConcurrent, err := strconv.Atoi(maxRaw); err == nil && maxConcurrent > 0 && queueWorkers > maxConcurrent {
+			log.Fatalf("QUEUE_WORKERS (%d) must not exceed WORKER_MAX_CONCURRENT (%d)", queueWorkers, maxConcurrent)
+		}
+	}
+
+	var queue api.ExecutionQueue
+	var redisClient *redis.Client
+	redisAddr := os.Getenv("REDIS_ADDR")
+	if redisAddr != "" {
+		log.Printf("Connecting to Redis queue at %s...", redisAddr)
+		redisDB := envInt("REDIS_DB", 0)
+		redisClient = redis.NewClient(&redis.Options{
+			Addr:     redisAddr,
+			Password: os.Getenv("REDIS_PASSWORD"),
+			DB:       redisDB,
+		})
+		pingCtx, pingCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := redisClient.Ping(pingCtx).Err(); err != nil {
+			pingCancel()
+			log.Fatalf("Failed to connect to Redis: %v", err)
+		}
+		pingCancel()
+		queue = api.NewRedisQueue(redisClient, os.Getenv("REDIS_QUEUE_PREFIX"), envInt("QUEUE_MAX_ATTEMPTS", 3))
+	} else {
+		log.Println("Using in-memory execution queue (No REDIS_ADDR provided)")
+		queue = api.NewMemoryQueue()
+	}
+
 	manager := api.NewExecutionManager(store)
-	handler := api.NewHandler(workerClient, manager, userStore, sessionStore)
+	schedulerConfig := api.DefaultSchedulerConfig()
+	schedulerConfig.Workers = queueWorkers
+	schedulerConfig.Lease = envDuration("QUEUE_LEASE", schedulerConfig.Lease)
+	schedulerConfig.RetryBackoff = envDuration("QUEUE_RETRY_BACKOFF", schedulerConfig.RetryBackoff)
+	schedulerConfig.MaxAttempts = envInt("QUEUE_MAX_ATTEMPTS", schedulerConfig.MaxAttempts)
+	schedulerConfig.ReaperInterval = envDuration("QUEUE_REAPER_INTERVAL", schedulerConfig.ReaperInterval)
+	schedulerConfig.SweeperInterval = envDuration("QUEUE_SWEEP_INTERVAL", schedulerConfig.SweeperInterval)
+	scheduler := api.NewScheduler(store, queue, workerClient, manager, schedulerConfig)
+
+	handler := api.NewHandlerWithScheduler(workerClient, manager, scheduler, userStore, sessionStore)
 	authMiddleware := api.RequireAuth(sessionStore, userStore)
 
-	// Health/readiness probes. Readiness reflects DB (if Postgres) + worker reachability.
+	// Health/readiness probes. Readiness reflects DB (if Postgres), Redis (if
+	// configured), and worker reachability.
 	checks := []api.CheckFunc{api.WorkerHealthCheck(conn)}
 	if pool != nil {
 		checks = append(checks, func(ctx context.Context) error { return pool.Ping(ctx) })
+	}
+	if redisClient != nil {
+		checks = append(checks, func(ctx context.Context) error {
+			return redisClient.Ping(ctx).Err()
+		})
 	}
 	health := api.NewHealthHandler(checks...)
 
@@ -198,6 +244,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	scheduler.Start(ctx)
+
 	go func() {
 		log.Printf("Starting Go API Gateway on %s...", apiAddr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -216,7 +264,11 @@ func main() {
 		log.Printf("http shutdown error: %v", err)
 	}
 
+	scheduler.Stop()
 	manager.CancelAll()
+	if err := queue.Close(); err != nil {
+		log.Printf("queue close error: %v", err)
+	}
 	conn.Close()
 	if pool != nil {
 		pool.Close()

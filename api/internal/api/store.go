@@ -11,11 +11,16 @@ type JobState string
 
 const (
 	StateCreated   JobState = "CREATED"
+	StateQueued    JobState = "QUEUED"
 	StateRunning   JobState = "RUNNING"
 	StateCompleted JobState = "COMPLETED"
 	StateFailed    JobState = "FAILED"
 	StateCancelled JobState = "CANCELLED"
 )
+
+func IsTerminalState(state JobState) bool {
+	return state == StateCompleted || state == StateFailed || state == StateCancelled
+}
 
 type User struct {
 	ID             string
@@ -54,13 +59,15 @@ type SessionStore interface {
 	Delete(ctx context.Context, hashedSessionToken string) error
 }
 
-// ExecutionStore abstracts the storage layer.
-// Adding Redis later means writing a RedisStore struct that implements these 5 methods.
+// ExecutionStore abstracts durable execution data. Redis is used for queue
+// ordering and leases; execution records, events, and results live here.
 type ExecutionStore interface {
 	Create(ctx context.Context, exec *Execution) error
 	Get(ctx context.Context, userID string, id string) (*Execution, error)
+	GetByID(ctx context.Context, id string) (*Execution, error)
 	UpdateState(ctx context.Context, id string, state JobState, result *pb.JobResult) error
 	AppendEvent(ctx context.Context, id string, event *pb.ExecutionEvent) error
 	GetEvents(ctx context.Context, id string) ([]*pb.ExecutionEvent, error)
 	List(ctx context.Context, userID string) ([]*Execution, error)
+	ListByState(ctx context.Context, state JobState, limit int) ([]*Execution, error)
 }

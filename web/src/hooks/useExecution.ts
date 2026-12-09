@@ -19,6 +19,11 @@ import { decodeBase64ToBytes, decodeBase64Utf8, encodeBase64Utf8 } from "../lib/
 
 function toExecutionState(state: BackendExecutionState): ExecutionState {
   switch (state) {
+    case "CREATED":
+    case "QUEUED":
+      return "QUEUED";
+    case "RUNNING":
+      return "RUNNING";
     case "COMPLETED":
       return "COMPLETED";
     case "FAILED":
@@ -52,7 +57,7 @@ export function useExecution() {
     startingRef.current = true;
     setStdout("");
     setStderr("");
-    setStatus("RUNNING");
+    setStatus("QUEUED");
 
     try {
       const requestPayload: ExecutionRequest = {
@@ -148,7 +153,9 @@ export function useExecution() {
       wsRef.current = connectExecutionStream(
         jobId,
         (msg) => {
-          if (msg.type === EventType.STDOUT && msg.data) {
+          if (msg.type === EventType.STARTED) {
+            if (!cancelRequestedRef.current) setStatus("RUNNING");
+          } else if (msg.type === EventType.STDOUT && msg.data) {
             const text = stdoutDecoder.decode(
               decodeBase64ToBytes(msg.data),
               { stream: true },
@@ -179,7 +186,7 @@ export function useExecution() {
           if (finishedRef.current) return;
           console.error("WebSocket Error:", err);
           setStatus((current) =>
-            current === "RUNNING" ? "FAILED" : current,
+            current === "RUNNING" || current === "QUEUED" ? "FAILED" : current,
           );
         },
       );

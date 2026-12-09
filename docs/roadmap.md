@@ -127,10 +127,14 @@ Go API.
 
 Job queue.
 
-**Status: PLANNED**
-- Implementation of job queuing system
-- Prioritization and scheduling
-- Persistence
+**Status: COMPLETED (FIFO; priority deferred)**
+- Redis-backed execution queue with an in-memory dev fallback
+- FIFO scheduling by creation time; priority is not implemented yet
+- DB state (`Queued`) remains the source of truth; Redis owns ordering, leases,
+  retries, and wakeups
+- Lease renewal, expired-lease reaping, and startup/sweeper recovery
+- Retry only before a worker emits `STARTED`
+- Queue-aware cancellation and WebSocket streaming while queued
 
 ---
 

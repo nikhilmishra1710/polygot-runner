@@ -13,8 +13,8 @@ This document describes the step-by-step execution flow of user code through the
            │                         │                        │
            ▼                         ▼                        ▼
 ┌─────────────────┐    ┌──────────────────┐    ┌──────────────────┐
-│  Execution      │    │  Persist job     │    │  Create job ID   │
-│  Request        │    │  (Created state) │    │  (UUID)          │
+│  Execution      │    │  Persist job     │    │  Claim queued    │
+│  Request        │    │  (Queued state)  │    │  job + lease     │
 └─────────────────┘    └──────────────────┘    └──────────────────┘
            │                         │                        │
            ▼                         ▼                        ▼
@@ -44,11 +44,20 @@ This document describes the step-by-step execution flow of user code through the
 - User submits code via Web IDE or REST API (`POST /v1/executions`)
 - Request includes: language, source files, stdin
 - The request must include the language entry file (`main.py` or `main.cpp`)
-- API authenticates the session cookie, then creates a job in the `Created` state
+- API authenticates the session cookie, creates a job ID (UUID), and persists the
+  job in the `Queued` state
+- API enqueues the job. Redis is the queue in production; an in-memory FIFO queue
+  is used only when `REDIS_ADDR` is unset
+- Jobs are ordered FIFO by creation time. Priority is not implemented yet
+- The WebSocket connection stays open while the job is `Queued`
 
 ### 2. Worker Assignment
-- API forwards the request to the Rust worker over gRPC (`Execute` streaming RPC)
-- Worker generates a job ID and transitions the job to `Running`
+- A scheduler worker claims the job atomically from the queue, acquires a lease,
+  transitions it to `Running`, and renews the lease while executing
+- The API forwards the request to the Rust worker over gRPC (`Execute` streaming RPC)
+- If a worker fails before the worker emits `Started`, the scheduler retries up to
+  `QUEUE_MAX_ATTEMPTS` with `QUEUE_RETRY_BACKOFF`
+- Once `Started` is emitted, stream or worker failures are terminal (`Failed`)
 
 ### 3. Workspace Creation
 - WorkspaceManager creates an isolated temporary directory
@@ -94,10 +103,13 @@ This document describes the step-by-step execution flow of user code through the
 ### 9. Cleanup
 - Sandbox torn down (cgroup removed, namespaces released)
 - Workspace directory deleted
+- Queue lease is completed and the processing entry is removed
 
 ### 10. Response
 - API persists the final state and wakes all subscribed WebSocket clients
 - Web IDE replays events from its cursor and displays output
+- A startup/sweeper recovery pass re-enqueues DB `Queued` jobs missing from the
+  queue and fails DB `Running` jobs that no longer hold a live Redis lease
 
 ## Error Handling Paths
 

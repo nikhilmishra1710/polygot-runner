@@ -104,7 +104,7 @@ describe("useExecution Hook Flow", () => {
       files: [{ path: "main.py", contents: btoa(testCode) }],
     });
 
-    expect(result.current.status).toBe("RUNNING");
+    expect(result.current.status).toBe("QUEUED");
     expect(mockWsInstance!.url).toBe(
       "ws://localhost:8080/v1/executions/job-123/stream",
     );
@@ -121,6 +121,7 @@ describe("useExecution Hook Flow", () => {
       });
     });
 
+    expect(result.current.status).toBe("RUNNING");
     expect(result.current.stdout).toBe("Integration Test\n");
 
     act(() => {

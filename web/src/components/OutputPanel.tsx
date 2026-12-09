@@ -24,7 +24,8 @@ export default function OutputPanel({
   onClear,
 }: OutputPanelProps) {
   const hasOutput = stdout.length > 0 || stderr.length > 0;
-  const running = status === "RUNNING";
+  const queued = status === "QUEUED";
+  const running = status === "RUNNING" || queued;
 
   return (
     <div className="flex h-full flex-col bg-g-bg">
@@ -74,6 +75,9 @@ export default function OutputPanel({
           {!hasOutput && status === "RUNNING" && (
             <div className="animate-pulse text-g-muted">Running…</div>
           )}
+          {!hasOutput && queued && (
+            <div className="animate-pulse text-g-muted">Queued…</div>
+          )}
 
           {hasOutput && (
             <div className="flex flex-col gap-4">
@@ -119,9 +123,11 @@ export default function OutputPanel({
             className="min-h-0 flex-1 resize-none rounded border border-g-line bg-g-bg p-3 font-mono text-[13px] leading-relaxed text-g-ink outline-none transition-colors placeholder:text-g-muted focus:border-accent disabled:cursor-not-allowed disabled:opacity-60"
           />
           <p className="mt-2 text-[11px] leading-snug text-g-muted">
-            {running
-              ? "Input is locked while the execution is running."
-              : "Sent to the process when the run starts."}
+            {queued
+              ? "Input is locked while the execution is queued."
+              : running
+                ? "Input is locked while the execution is running."
+                : "Sent to the process when the run starts."}
           </p>
         </div>
       )}

@@ -13,6 +13,16 @@ Complete list of configurable knobs across all components.
 | `WORKER_ADDR` | `127.0.0.1:50051` | No | gRPC address of Rust worker (`workerd`). Compose sets `worker:50051` |
 | `API_ADDR` | `0.0.0.0:8080` | No | HTTP listen address for REST + WebSocket |
 | `DATABASE_URL` | *(unset)* | No | Postgres DSN (e.g., `postgres://user:pass@host:5432/db?sslmode=disable`). Unset → in-memory store |
+| `REDIS_ADDR` | *(unset)* | No | Redis address for the execution queue (e.g., `redis:6379`). Unset → in-memory queue |
+| `REDIS_PASSWORD` | *(empty)* | No | Redis password |
+| `REDIS_DB` | `0` | No | Redis logical database |
+| `REDIS_QUEUE_PREFIX` | `execution` | No | Prefix for queue keys (use per-environment prefixes when sharing Redis) |
+| `QUEUE_WORKERS` | `1` | No | Scheduler workers claiming jobs. Must not exceed `WORKER_MAX_CONCURRENT` |
+| `QUEUE_LEASE` | `30s` | No | Job lease duration; renewed at one third of the interval |
+| `QUEUE_MAX_ATTEMPTS` | `3` | No | Max attempts when a worker fails before emitting `STARTED` |
+| `QUEUE_RETRY_BACKOFF` | `2s` | No | Delay before retrying an unstarted job |
+| `QUEUE_REAPER_INTERVAL` | `10s` | No | How often expired leases are reclaimed |
+| `QUEUE_SWEEP_INTERVAL` | `30s` | No | How often DB queued/running rows are reconciled with Redis |
 | `CORS_ORIGIN` | `http://localhost:5173` | No | CORS `Access-Control-Allow-Origin` for web |
 | `COOKIE_SECURE` | `false` | No | Set `true` behind HTTPS (required for production) |
 | `COOKIE_MAX_AGE` | `86400` | No | Session cookie TTL in seconds (default 24h) |
@@ -50,6 +60,17 @@ Notes:
 - Logging is plain-text `INFO` to **stderr**; `RUST_LOG`/`EnvFilter` is **not** wired up yet.
 - The worker serves the standard `grpc.health.v1` health service for
   `execution.v1.ExecutionService` and drains on `SIGINT`/`SIGTERM`.
+
+### Redis (`docker-compose.yml`)
+
+Redis runs with append-only persistence (`appendfsync everysec`) and
+`maxmemory-policy noeviction`. It is internal-network only and is not published
+to the host. Queue keys use `REDIS_QUEUE_PREFIX` (default `execution`).
+
+The API uses Redis when `REDIS_ADDR` is set. If Redis is unavailable, the API
+fails fast at startup rather than silently falling back to the in-memory queue.
+Redis + in-memory storage is supported for local development but is not a
+production configuration.
 
 ### PostgreSQL (`docker-compose.yml`)
 
@@ -92,7 +113,7 @@ are not published to the host by Compose.
 | Endpoint | Purpose | Behavior |
 |----------|---------|----------|
 | `GET /healthz` | Liveness | Always `200` while the process serves HTTP |
-| `GET /readyz` | Readiness | `200` when the worker answers gRPC health **and** (if Postgres) the pool pings; otherwise `503` with JSON errors |
+| `GET /readyz` | Readiness | `200` when the worker answers gRPC health, the Postgres pool (if configured) pings, and Redis (if configured) pings; otherwise `503` with JSON errors |
 
 The Compose `api` service exposes a healthcheck against `/healthz`, and `web`
 waits for the API to become healthy before starting.
@@ -102,8 +123,8 @@ waits for the API to become healthy before starting.
 ## Graceful Shutdown
 
 - **API:** on `SIGINT`/`SIGTERM`, stops accepting requests, drains within
-  `SHUTDOWN_TIMEOUT`, cancels in-flight executions, then closes the gRPC
-  connection and Postgres pool.
+  `SHUTDOWN_TIMEOUT`, stops scheduler workers, cancels in-flight executions,
+  then closes the queue, gRPC connection, and Postgres pool.
 - **Worker:** uses `serve_with_shutdown`; on `SIGINT`/`SIGTERM` it stops accepting
   new RPCs and drains in-flight executions.
 
@@ -181,6 +202,7 @@ For production deployments, **must** set:
 # .env.prod (example)
 POSTGRES_PASSWORD=strong_random_password_here
 DATABASE_URL=postgres://user:strong_random_password_here@db:5432/ide_runtime?sslmode=require
+REDIS_ADDR=redis:6379
 CORS_ORIGIN=https://yourdomain.com
 COOKIE_SECURE=true
 COOKIE_MAX_AGE=3600  # 1 hour
@@ -190,6 +212,9 @@ LIMITS_MAX_MEMORY_BYTES=536870912
 ```
 
 And use Docker secrets or external secret manager instead of `.env` file.
+Keep Redis on an internal network with AOF `everysec` and `maxmemory-policy noeviction`;
+the Compose files configure this by default. If you set `REDIS_PASSWORD`, configure
+Redis `requirepass` to the same value (the default Compose Redis has no password).
 
 ---
 
